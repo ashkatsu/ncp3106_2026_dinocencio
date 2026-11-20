@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -10,43 +11,163 @@
 
     <!-- ===== NAVBAR ===== -->
     <header class="navbar">
-        <a href="#" class="logo-pill">
+        <a href="#home" class="logo-pill">
             <img src="assets/logo.png" alt="EcoBin logo">
         </a>
 
         <nav class="nav-links">
-            <a href="#" class="nav-btn"></a>
-            <a href="#" class="nav-btn"></a>
-            <a href="#" class="nav-btn"></a>
-            <a href="#" class="nav-btn"></a>
+            <a href="#home" class="nav-btn active">Home</a>
+            <a href="#about" class="nav-btn">About Us</a>
+            <a href="#how-it-works" class="nav-btn">How It Works</a>
+            <a href="login.html" class="nav-btn">Login</a>
         </nav>
     </header>
 
     <!-- ===== MAIN ===== -->
     <main class="main">
 
-        <!-- Hero section -->
-        <section class="hero">
-            <div class="hero-text"></div>
-            <div class="hero-visual"></div>
+        <!-- ===== HERO SECTION ===== -->
+        <section class="hero" id="home">
+
+            <div class="hero-text">
+                <span class="hero-label">SMART WASTE MANAGEMENT</span>
+
+                <h1>
+                    Make Every Waste
+                    <span>Count with EcoBin!</span>
+                </h1>
+
+                <p>
+                    A smarter way to manage waste. EcoBin encourages
+                    proper waste segregation through smart technology
+                    and a rewarding point system.
+                </p>
+
+                <a href="#how-it-works" class="hero-btn">
+                    Discover How It Works
+                </a>
+            </div>
+
+            <div class="hero-visual">
+                <div class="visual-decoration"></div>
+
+                <div class="bin-illustration">
+                    <span class="recycle-icon">♻</span>
+                    <div class="bin-body">
+                        <div class="bin-lid"></div>
+                        <div class="bin-front">
+                            <span>EcoBin</span>
+                            <span class="bin-leaf">🌱</span>
+                        </div>
+                    </div>
+                    <span class="bin-caption">SMARTER WASTE, GREENER FUTURE</span>
+                </div>
+            </div>
+
         </section>
 
-        <!-- Stats / highlight cards -->
-        <section class="section">
-            <div class="section-title"></div>
+        <!-- ===== ABOUT / FEATURES ===== -->
+        <section class="section" id="about">
+
+            <div class="section-title">
+                <h2>Why Choose EcoBin?</h2>
+            </div>
+
             <div class="card-row">
-                <div class="card"></div>
-                <div class="card"></div>
-                <div class="card"></div>
+
+                <div class="card">
+                    <div class="feature-icon">♻️</div>
+                    <h3>Smart Segregation</h3>
+                    <p>
+                        Helps identify waste and encourages
+                        proper waste disposal.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <div class="feature-icon">🎯</div>
+                    <h3>Earn Points</h3>
+                    <p>
+                        Users can earn points through the
+                        EcoBin waste disposal system.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <div class="feature-icon">🔔</div>
+                    <h3>Smart Alerts</h3>
+                    <p>
+                        Sends alerts to the administrator
+                        when the bin needs attention.
+                    </p>
+                </div>
+
             </div>
         </section>
 
-        <!-- Two-column panel -->
-        <section class="section">
-            <div class="section-title"></div>
+        <!-- ===== HOW IT WORKS ===== -->
+        <section class="section" id="how-it-works">
+
+            <div class="section-title">
+                <h2>How EcoBin Works</h2>
+            </div>
+
             <div class="split">
-                <div class="panel panel-wide"></div>
-                <div class="panel"></div>
+
+                <div class="panel panel-wide">
+                    <h3>Simple Steps, Smarter Disposal</h3>
+
+                    <div class="steps">
+
+                        <div class="step">
+                            <span class="step-number">1</span>
+                            <div>
+                                <h4>Scan Your RFID</h4>
+                                <p>
+                                    Users scan their RFID card to
+                                    access the EcoBin system
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="step">
+                            <span class="step-number">2</span>
+                            <div>
+                                <h4>Identify the Waste</h4>
+                                <p>
+                                    The camera-based system
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="step">
+                            <span class="step-number">3</span>
+                            <div>
+                                <h4>Earn Rewards</h4>
+                                <p>
+                                    Users can earn points 
+                                </p>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <div class="panel panel-small">
+                    <div class="side-icon">🌱</div>
+
+                    <h3>A Greener Tomorrow Starts Here!</h3>
+
+                    <p>
+                        EcoBin combines technology and environmental
+                        awareness to encourage responsible waste disposal.
+                    </p>
+
+                    <a href="login.html" class="panel-link">
+                        Get Started →
+                    </a>
+                </div>
+
             </div>
         </section>
 
@@ -54,7 +175,10 @@
 
     <!-- ===== FOOTER ===== -->
     <footer class="footer">
-        <div class="footer-inner"></div>
+        <div class="footer-inner">
+            <p>© 2026 EcoBin | Smart Waste Management System</p>
+            <p>Small Actions. Greener Future.</p>
+        </div>
     </footer>
 
 </body>
