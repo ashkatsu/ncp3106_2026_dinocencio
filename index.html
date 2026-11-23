@@ -1,61 +1,114 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EcoBin</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Segbin - Smart waste segregation and recycling rewards for schools and barangays.">
+  <title>Segbin | Sort your waste, earn rewards</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="bin" viewBox="0 0 48 48"><path d="M17 5h14l1.5 3H40v4H8V8h7.5L17 5Z"/><path d="M11 15h26l-2 28H13l-2-28Zm6 5v18h3V20h-3Zm11 0v18h3V20h-3Z" fill-rule="evenodd"/></symbol>
+  </svg>
 
-    <!-- ===== NAVBAR ===== -->
-    <header class="navbar">
-        <a href="#" class="logo-pill">
-            <img src="assets/logo.png" alt="EcoBin logo">
-        </a>
+  <header class="nav" id="nav">
+    <div class="wrap">
+      <a href="index.html" class="logo"><img src="assets/logo.png" alt="Segbin"></a>
+      <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false">&#9776;</button>
+      <nav class="links" id="links">
+        <a href="#how">How it works</a>
+        <a href="#categories">What goes where</a>
+        <a href="#rewards">Rewards</a>
+        <a href="login.html" class="cta">Log in</a>
+      </nav>
+    </div>
+  </header>
 
-        <nav class="nav-links">
-            <a href="#" class="nav-btn"></a>
-            <a href="#" class="nav-btn"></a>
-            <a href="#" class="nav-btn"></a>
-            <a href="#" class="nav-btn"></a>
-        </nav>
-    </header>
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-in">
+          <h1>Sort it right. Get points for it.</h1>
+          <p class="lead">Segbin reads your school or barangay ID, checks what you drop in, and adds EcoPoints to your account. Points turn into supplies, meals, and more.</p>
+          <div class="actions">
+            <a href="login.html" class="btn">Get started</a>
+            <a href="#how" class="btn ghost">See how it works</a>
+          </div>
+        </div>
 
-    <!-- ===== MAIN ===== -->
-    <main class="main">
+        <div class="sorter hero-in d2" id="sorter">
+          <div class="sorter-head">
+            <span>Try it: which bin does this go in?</span>
+            <span class="balance"><b id="pts">0</b>EcoPoints</span>
+          </div>
+          <div class="item"><small>Item</small><h2 id="itemName">Banana peel</h2></div>
+          <p class="feedback" id="feedback" role="status">Choose a bin below.</p>
+          <div class="bins">
+            <button class="bin" data-type="bio"><svg><use href="#bin"/></svg>Biodegradable<em>+5 points</em></button>
+            <button class="bin" data-type="non"><svg><use href="#bin"/></svg>Non-biodegradable<em>+3 points</em></button>
+            <button class="bin" data-type="rec"><svg><use href="#bin"/></svg>Recyclable<em>+10 points</em></button>
+          </div>
+        </div>
+      </div>
+    </section>
 
-        <!-- Hero section -->
-        <section class="hero">
-            <div class="hero-text"></div>
-            <div class="hero-visual"></div>
-        </section>
+    <section class="section alt" id="how">
+      <div class="wrap">
+        <div class="head">
+          <h2>Three steps at the bin</h2>
+          <p>No app and no forms. Your ID is your account.</p>
+        </div>
+        <ol class="steps">
+          <li><h3>Tap your ID</h3><p>Hold your registered RFID card to the reader so Segbin knows whose deposit it is.</p></li>
+          <li><h3>Choose the category</h3><p>Select biodegradable, non-biodegradable, or recyclable, then drop the item in that compartment.</p></li>
+          <li><h3>Collect your points</h3><p>Accepted deposits are added to your balance right away. Wrong bin? No points, and the screen tells you why.</p></li>
+        </ol>
+      </div>
+    </section>
 
-        <!-- Stats / highlight cards -->
-        <section class="section">
-            <div class="section-title"></div>
-            <div class="card-row">
-                <div class="card"></div>
-                <div class="card"></div>
-                <div class="card"></div>
-            </div>
-        </section>
+    <section class="section" id="categories">
+      <div class="wrap">
+        <div class="head">
+          <h2>What goes where</h2>
+          <p>Cleaner sorting is worth more. Recyclables earn the most.</p>
+        </div>
+        <div class="cats">
+          <div class="cat" style="--c:var(--bio)"><i></i><h3>Biodegradable</h3><p>Food scraps, fruit peels, vegetable waste, dry leaves.</p><strong>+5</strong></div>
+          <div class="cat" style="--c:var(--non)"><i></i><h3>Non-biodegradable</h3><p>Snack wrappers, styrofoam, used tissue, other residual waste.</p><strong>+3</strong></div>
+          <div class="cat" style="--c:var(--rec)"><i></i><h3>Recyclable</h3><p>Plastic bottles, aluminum cans, paper, and cardboard.</p><strong>+10</strong></div>
+        </div>
+      </div>
+    </section>
 
-        <!-- Two-column panel -->
-        <section class="section">
-            <div class="section-title"></div>
-            <div class="split">
-                <div class="panel panel-wide"></div>
-                <div class="panel"></div>
-            </div>
-        </section>
+    <section class="section alt" id="rewards">
+      <div class="wrap rewards">
+        <div class="head">
+          <h2>Spend what you sort</h2>
+          <p>Points are redeemed at your school booth or barangay hall. The sorter above feeds this tracker, so try a few items.</p>
+          <div class="bal"><b id="pts2">0</b> EcoPoints</div>
+        </div>
+        <div>
+          <article class="reward" data-cost="100"><header><h3>School supplies kit</h3><span class="cost">100 pts</span></header><p>Notebooks, pens, and folders from the school booth.</p><div class="meter"><span></span></div><div class="status"></div></article>
+          <article class="reward" data-cost="250"><header><h3>Reusable tumbler</h3><span class="cost">250 pts</span></header><p>An insulated bottle to cut down on single-use plastic.</p><div class="meter"><span></span></div><div class="status"></div></article>
+          <article class="reward" data-cost="500"><header><h3>Canteen or co-op voucher</h3><span class="cost">500 pts</span></header><p>Good for a meal or groceries.</p><div class="meter"><span></span></div><div class="status"></div></article>
+        </div>
+      </div>
+    </section>
+  </main>
 
-    </main>
+  <footer class="footer">
+    <div class="wrap">
+      <div><h2>Segbin</h2><p>Smart waste segregation and recycling rewards for schools and barangays.</p></div>
+      <div><h3>Explore</h3><a href="#how">How it works</a><a href="#categories">What goes where</a><a href="#rewards">Rewards</a></div>
+      <div><h3>Account</h3><a href="login.html">Log in</a><a href="login.html#register">Register your RFID</a></div>
+      <p class="copy">&copy; 2026 Segbin</p>
+    </div>
+  </footer>
 
-    <!-- ===== FOOTER ===== -->
-    <footer class="footer">
-        <div class="footer-inner"></div>
-    </footer>
-
+  <script src="script.js"></script>
 </body>
 </html>
