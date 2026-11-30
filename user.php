@@ -6,7 +6,13 @@ require_student();
 $me = rows($pdo, 'SELECT * FROM users WHERE id = ?', [$_SESSION['uid']])[0] ?? null;
 if (!$me || $me['status'] !== 'active') { session_destroy(); header('Location: login.html'); exit; }
 $uid = (int)$me['id'];
-$pts = (int)$me['points'];
+if (redeem_expire_due(25)) $me = rows($pdo, 'SELECT * FROM users WHERE id = ?', [$uid])[0];   /* overdue requests are closed and refunded */
+$bal = balances($pdo, $uid);
+$pts = $bal['available'];
+$catalog = catalog_for($pdo, $me);
+$myLed = rows($pdo, 'SELECT * FROM points_ledger WHERE user_id = ? ORDER BY id DESC LIMIT 200', [$uid]);
+$myPen = array_values(array_filter($myLed, fn($l) => $l['kind'] === 'penalty'));
+$revOf = []; foreach ($myLed as $l) if ($l['reverses_id']) $revOf[(int)$l['reverses_id']] = (int)$l['id'];
 
 $myRed = rows($pdo, 'SELECT * FROM redeems WHERE user_id = ? ORDER BY id DESC', [$uid]);
 $myAl  = rows($pdo, 'SELECT * FROM alerts WHERE user_id = ? ORDER BY id DESC', [$uid]);
@@ -18,7 +24,7 @@ $agg = rows($pdo, "SELECT COUNT(*) total, COALESCE(SUM(status = 'accepted'), 0) 
   FROM deposits WHERE user_id = ?", [$uid])[0];
 $acc = ($agg['ok'] + $agg['wrong']) ? (int)round($agg['ok'] / ($agg['ok'] + $agg['wrong']) * 100) : 0;   /* a full bin (blocked) is not the student's mistake */
 $nx = next_reward($pts);
-$pend = count(array_filter($myRed, fn($r) => $r['status'] === 'pending'));
+$pend = count(array_filter($myRed, fn($r) => in_array($r['status'], ['pending', 'approved'], true)));
 $openMine = count(array_filter($myAl, fn($a) => $a['status'] === 'open'));
 $week = week_series($pdo, $uid);
 $first = explode(' ', trim($me['full_name']))[0];
@@ -29,6 +35,7 @@ shell_open([
     ['overview', 'Overview', 'home'],
     ['rewards', 'Rewards', 'gift', $pend],
     ['alerts', 'Alert the admin', 'bell', $openMine],
+    ['points', 'Points history', 'trophy'],
     ['history', 'My deposits', 'list'],
     ['guide', 'Item guide', 'book'],
     ['account', 'Account', 'user'],
@@ -39,16 +46,16 @@ shell_open([
 
 <!-- OVERVIEW -->
 <section class="view g12 v-over" id="v-overview" data-title="Hi, <?= h($first) ?>" data-sub="Your own progress. Only you and the admin can see it.">
-  <?= stat_tile('check', (int)$agg['ok'], 'Items sorted right') ?>
-  <?= stat_tile('chart', $acc . '%', 'Sorting accuracy', 'blue') ?>
-  <?= stat_tile('trophy', (int)$agg['earned'], 'Points earned in total', 'gold') ?>
-  <?= stat_tile('gift', $pend, 'Reward requests pending', $pend ? 'red' : '') ?>
+  <?= stat_tile('trophy', $pts, 'Available EcoPoints', 'gold') ?>
+  <?= stat_tile('gift', $bal['reserved'], 'Reserved for reward requests', $bal['reserved'] ? 'red' : '') ?>
+  <?= stat_tile('chart', $bal['earned'], 'Lifetime points earned', 'blue') ?>
+  <?= stat_tile('check', (int)$agg['ok'] . ' / ' . $acc . '%', 'Items sorted right / accuracy') ?>
 
   <div class="card hero s5">
     <div class="row">
       <div>
         <h2>You have <?= $pts ?> EcoPoints</h2>
-        <p><?= $nx ? 'Next reward: ' . h($nx['name']) . '. ' . (int)$nx['need'] . ' more points to go.' : 'Every reward is unlocked. Nice sorting!' ?></p>
+        <p><?= $bal['reserved'] ? (int)$bal['reserved'] . ' more are reserved for your reward requests. ' : '' ?><?= $nx ? 'Next reward: ' . h($nx['name']) . '. ' . (int)$nx['need'] . ' more points to go.' : 'Every reward is within reach. Nice sorting!' ?></p>
                 <div class="cta"><button class="btn light sm" type="button" onclick="segbinShow('rewards')">Redeem a reward</button></div>
       </div>
       <div class="ringbox"><div class="ring" style="--p:<?= $nx ? $nx['pct'] : 100 ?>"><div><b><?= $nx ? $nx['pct'] . '%' : '100%' ?></b><small>to next reward</small></div></div></div>
@@ -104,33 +111,66 @@ shell_open([
 </div>
 </section>
 
-<section class="view v-rows" id="v-rewards" data-title="Rewards" data-sub="Points are held when you request a reward. Claim it at your school booth or barangay hall once approved.">
+<section class="view v-rows" id="v-rewards" data-title="Rewards" data-sub="Requesting a reward reserves its points and one item. Claim it at your school booth or barangay hall once approved. Quote the reference.">
   <div class="rgrid">
-    <?php foreach (REWARDS as $rid => $r): $can = $pts >= $r['cost']; $pct = min($pts / $r['cost'], 1) * 100; ?>
+    <?php foreach ($catalog as $r): $cost = (int)$r['cost']; $stock = (int)$r['stock']; $can = $pts >= $cost && $stock > 0; $pct = min($pts / max(1, $cost), 1) * 100; ?>
     <article class="card reward <?= $can ? 'ready' : '' ?>">
-      <header><h3><?= h($r['name']) ?></h3><span class="cost"><?= (int)$r['cost'] ?> pts</span></header>
-      <p><?= h($r['desc']) ?></p>
+      <header><h3><?= h($r['name']) ?></h3><span class="cost"><?= $cost ?> pts</span></header>
+      <p><?= h($r['description']) ?></p>
       <div class="meter"><span style="width:<?= round($pct) ?>%"></span></div>
-      <div class="status"><?= $can ? 'You have enough points' : ($r['cost'] - $pts) . ' more points to go' ?></div>
-      <?= post_btn('user_action.php', ['act' => 'redeem', 'reward' => $rid], 'Redeem', 'btn sm', '', !$can) ?>
+      <div class="status"><?= $stock > 0 ? $stock . ' in stock' : 'Out of stock' ?> &middot; <?= $pts >= $cost ? 'You have enough points' : ($cost - $pts) . ' more points to go' ?></div>
+      <?= post_btn('user_action.php', ['act' => 'redeem', 'reward' => $r['code'], 'rk' => request_key()], 'Redeem', 'btn sm', '', !$can) ?>
     </article>
-    <?php endforeach; ?>
+    <?php endforeach; if (!$catalog): ?><div class="card"><p class="empty">No rewards are available right now.</p></div><?php endif; ?>
   </div>
-  <div class="card"><h3>Your requests</h3>
+  <div class="card"><h3>Your requests <small><?= (int)$bal['reserved'] ?> points reserved</small></h3>
     <?php if ($myRed): ?>
     <div class="scroll"><table class="tbl">
-      <thead><tr><th>Reward</th><th>Points</th><th>Requested</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Reference</th><th>Reward</th><th>Points</th><th>Requested</th><th>Status</th><th>Until</th><th></th></tr></thead>
       <tbody>
-      <?php foreach ($myRed as $r): ?>
+      <?php foreach ($myRed as $r): $open = in_array($r['status'], ['pending', 'approved'], true); ?>
         <tr>
-          <td><?= h($r['reward']) ?></td><td><?= (int)$r['cost'] ?></td><td><?= h(fmt_time($r['created_at'])) ?></td>
-          <td><?= red_pill($r['status']) ?><?= $r['status'] === 'approved' ? ' <small>Claim it at the school booth or barangay hall.</small>' : '' ?></td>
+          <td><b><?= h($r['reference']) ?></b></td><td><?= h($r['reward']) ?></td><td><?= (int)$r['cost'] ?></td><td><?= h(fmt_time($r['created_at'])) ?></td>
+          <td><?= red_pill($r['status']) ?><?= $r['status'] === 'approved' ? ' <small>Claim it at the school booth or barangay hall.</small>' : '' ?>
+            <?= $r['refunded_at'] ? '<br><small>' . (int)$r['cost'] . ' points returned' . ($r['close_reason'] !== '' ? ': ' . h($r['close_reason']) : '') . '</small>' : '' ?>
+            <?= $r['claimed_at'] ? '<br><small>claimed ' . h(fmt_time($r['claimed_at'])) . '</small>' : '' ?></td>
+          <td><?= $open && $r['expires_at'] ? h(fmt_time($r['expires_at'])) : '' ?></td>
           <td><?= $r['status'] === 'pending' ? post_btn('user_action.php', ['act' => 'cancel_redeem', 'id' => $r['id']], 'Cancel request', 'btn sm ghost danger') : '' ?></td>
         </tr>
       <?php endforeach; ?>
       </tbody>
     </table></div>
     <?php else: ?><p class="empty">No redeem requests yet.</p><?php endif; ?>
+  </div>
+</section>
+
+<!-- POINTS HISTORY -->
+<section class="view g12 v-full" id="v-points" data-title="Points history" data-sub="Every change to your EcoPoints, with the reason. Nothing here can be edited.">
+  <div class="card s12"><h3>Your balance</h3>
+    <dl class="kv"><dt>Available</dt><dd><?= $pts ?></dd><dt>Reserved for requests</dt><dd><?= (int)$bal['reserved'] ?></dd><dt>Lifetime earned</dt><dd><?= (int)$bal['earned'] ?></dd>
+      <dt>Redeemed (claimed rewards)</dt><dd><?= (int)$bal['redeemed'] ?></dd><dt>Penalties</dt><dd><?= (int)$bal['penalties'] ?></dd></dl>
+  </div>
+  <div class="card s8"><h3>Transactions</h3>
+    <?php if ($myLed): ?>
+    <div class="scroll"><table class="tbl">
+      <thead><tr><th>Time</th><th>Type</th><th>Change</th><th>Balance</th><th>Details</th></tr></thead>
+      <tbody>
+      <?php foreach ($myLed as $l): ?>
+        <tr><td><?= h(fmt_time($l['created_at'])) ?></td><td><?= h(LEDGER_KINDS[$l['kind']] ?? $l['kind']) ?></td>
+          <td class="<?= $l['delta'] >= 0 ? 'pos' : 'neg' ?>"><?= ($l['delta'] > 0 ? '+' : '') . (int)$l['delta'] ?></td><td><?= (int)$l['balance_after'] ?></td>
+          <td><small><?= h($l['reason']) ?><?= isset($revOf[(int)$l['id']]) ? ' (reversed)' : '' ?></small></td></tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+    <?php else: ?><p class="empty">No transactions yet.</p><?php endif; ?>
+  </div>
+  <div class="card s4"><h3>Penalties</h3>
+    <?php if ($myPen): ?><ul class="list">
+      <?php foreach ($myPen as $l): ?>
+      <li><span class="grow"><?= h($l['reason']) ?><br><small><?= h(fmt_time($l['created_at'])) ?> &middot; requested <?= (int)$l['requested'] ?>, deducted <?= -(int)$l['delta'] ?><?= isset($revOf[(int)$l['id']]) ? ' &middot; reversed' : '' ?></small></span></li>
+      <?php endforeach; ?></ul>
+    <?php else: ?><p class="empty">No penalties. Keep it up.</p><?php endif; ?>
+    <p class="hint">A penalty is only given after an administrator confirms deliberate misuse. It never takes more than your available points.</p>
   </div>
 </section>
 
@@ -193,9 +233,9 @@ shell_open([
       <dt>EcoPoints</dt><dd><?= $pts ?></dd>
     </dl>
   </div>
-  <div class="card s6" style="align-self:start"><h3>Delete account</h3>
-    <p class="sub" style="margin:0 0 14px">This removes your points, deposits and requests. Your card can be registered again afterwards.</p>
-    <?= post_btn('user_action.php', ['act' => 'delete_account'], 'Delete my account', 'btn danger', 'Delete your account? Your points, deposits and requests will be removed.') ?>
+  <div class="card s6" style="align-self:start"><h3>Close account</h3>
+    <p class="sub" style="margin:0 0 14px">Your account is deactivated and you are logged out. Your points history, deposits, requests and reports are kept as records. Only an administrator can restore the account.</p>
+    <?= post_btn('user_action.php', ['act' => 'delete_account'], 'Close my account', 'btn danger', 'Close your account? You will be logged out and cannot log in again unless an administrator restores it.') ?>
   </div>
 </section>
 

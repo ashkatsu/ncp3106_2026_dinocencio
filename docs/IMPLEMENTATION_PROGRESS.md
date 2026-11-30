@@ -1,77 +1,162 @@
 # SegBin implementation progress
 
-Branch: `phase-1-security` (from `WebApp` @ `b164527`). **Nothing is committed or pushed.** Operations guide: `docs/PHASE1_SECURITY.md`.
+Branches: `phase-2-points-rewards` (from `WebApp` @ `0d71ef0`) holds the **Phase 2 checkpoint** (local commit, not pushed,
+not merged). Phase 3 continues on `phase-3-smart-bin-backend`, created from that checkpoint.
+Guides: `docs/PHASE1_SECURITY.md` (Phase 1), `docs/PHASE2_POINTS.md` (Phase 2, deployment, scheduler, DB account, rollback).
 
 | Phase | Status |
 |---|---|
-| 1 Security and foundation | **Implemented and tested in software. Awaiting review.** Not yet verified on the group member's laptop or on XAMPP. |
-| 2 Points and rewards | Not started (waiting for approval) |
-| 3 Smart bin backend | Not started |
+| 1 Security and foundation | **Complete.** |
+| 2 Points and rewards | **Finalized (2026-12-01), local checkpoint commit.** Accepted conditionally: not verified in a real browser, on XAMPP, or on the group member's laptop. |
+| 3 Smart bin backend | See the Phase 3 section (branch `phase-3-smart-bin-backend`) |
 | 4 Ultrasonic and reporting | Not started |
 | 5 AI and kiosk | Not started |
 | 6 Simulation and QA | Not started |
-| 7 Physical integration | Not started. Hardware-dependent. Nothing is claimed as working. |
+| 7 Physical integration | Not started. Hardware-dependent. Nothing is claimed as working. AI detection and hardware were NOT tested. |
 
-## Phase 1: baseline recorded before changes
-- Git: branch `WebApp`, clean tree, `.env` not tracked and never in history.
-- Database `segbin_db` (MariaDB 11.8.10, system time zone UTC, STRICT mode): 1 user (simulated student card `9000000002`, 0 points), 4 cards, 0 deposits/redeems/alerts, **no administrator**.
-- Backup: `..\segbin_backups\pre-phase1-20261130-233130.sql` (outside the project). Readability confirmed: restored into scratch database `segbin_verify`, row counts matched the live DB (1/4/0/0/0), scratch DB dropped.
-- Working before the change (observed): site and public stats, `auth.php`, `bin_api.php`, `.env` blocked, `docs/` and `tools/` blocked. Weak points observed: public card list, default key accepted, `.git`/SQL/compose downloadable, simulator on by default.
-
-## Phase 1 test evidence: `bash tests/phase1.sh setup && bash tests/phase1.sh run`
-Last full run: **207 passed, 0 failed** (real HTTP requests and CLI/SQL against throw-away containers on :8081/:8082/:8083 and scratch databases; the live DB was only read). Two earlier runs failed because of bugs in the test script itself (path handling, reused code, a session that K1 correctly invalidated); they were fixed in the script, not in the product code.
-
-| Group | What was proven | Result |
+## Phase 2 finalization (2026-12-01, this development laptop only)
+| Item | Done | Evidence |
 |---|---|---|
-| A web exposure | 34 sensitive paths return 403 (`.git/*`, `.env*`, `.vscode`, Dockerfile, compose, `*.sql`, `*.md`, `lib/ tools/ docs/ tests/ migrations/ backups/`, `config.php`, encoded `.git`); 7 public files still 200; no directory listing; nosniff header | Passed |
-| B/C/D registration | First admin via one-time code; reused, expired, revoked, invented, simulated-in-production codes rejected; `role=admin` field cannot elevate; old card-number-only registration rejected; public card list gone; weak password rejected; code kept on a duplicate email; plaintext code never stored (64-char hash only); code shown once | Passed |
-| E concurrency | 12 parallel registrations with one code: exactly 1 account; 12 parallel with two simultaneously valid codes for one card: exactly 1 account | Passed |
-| F throttling | 5 wrong logins then 429 (even for the right password), recovers after the window; 8 wrong activation codes then 429 | Passed |
-| G access control | Student blocked (403) from admin/camera/simulator/users/form/infer pages; anonymous redirected / 401; admin camera diagnostics works; Detect Once creates no deposit and no points; simulator 404 in production | Passed |
-| H fail closed | Old default key, forged simulator key, anonymous and student calls to `bin_api.php`: HTTP 503, no deposits, no point change; no hardware secret anywhere; no `BIN_KEY` in the container and the site still works | Passed |
-| I/J simulator + stats | Simulator: admin + development + CSRF only; real student rejected; simulated deposit changes only the simulated account; public stats exclude simulated data in both modes; admin dashboards exclude it in production and include it (with banner) in development | Passed |
-| K role/status | Disabled user logged out on next request; demoted admin loses admin pages; disabled admin logged out | Passed |
-| L admin form | Short/reserved UIDs rejected, self-demotion blocked, points change recorded in the audit log | Passed |
-| M regression | Student dashboard, redeem hold, cancel/decline refund once, no redeem beyond balance, approve, report full bin, admin empty, CSRF still enforced, public home/login, Manage users | Passed |
-| N audit | Rows for provisioning, registration, card add, code issue/revoke, user update, redeem approve/decline, bin emptied; no activation code in the audit log | Passed |
-| O errors/secrets | Database down: generic 503 with no host, DB name, password, stack trace or path; `display_errors` off; Roboflow key and DB password not in any page | Passed |
-| P compose | `APP_ENV` defaults to production; no `BIN_KEY`; inference bound to 127.0.0.1; backup mount outside the project; dev cards no longer auto-seeded; DB port not published | Passed |
-| Q migrations | Fresh DB, copy of the real data, repeated run, interrupted run (stopped after 4 statements) then resumed, third run no-op; user rows identical before/after; RFID columns widened; flag backfilled | Passed |
-| R live stack | `login.html` 200; `.git`, SQL, `.env` 403; card list removed; live DB unchanged (1 user, 0 deposits, 0 redeems); migration 001 applied | Passed |
+| Backup before changes | `..\segbin_backups\pre-finalize-live-20261201-013718.sql` (users table, 6 triggers, complete); `.env` copy `..\segbin_backups\env-before-finalize.bak` (private, outside the project) | checked |
+| Live containers recreated | `docker compose --profile inference-gpu up -d --no-build --pull never`: no image pulled or rebuilt; volumes `segbin_db_data` and `inference_cache` kept; Roboflow settings and model cache intact | data 1 user / 0 points / 4 cards before and after; reconcile consistent |
+| BIN_KEY removed | absent from the containers' environment and from compose / `.env` | `printenv BIN_KEY` empty; phase1 P2 |
+| Mode | production stays the compose default; **this laptop sets `APP_ENV=development` in `.env` on purpose** (simulator) | phase1 P1 (default checked against an empty env file); production container on a scratch copy: simulated login refused, simulator/hardware POST refused; development container: allowed |
+| Inference port | `127.0.0.1:9001` only | reachable from localhost and from the web container, **not** from the LAN address |
+| Dedicated DB account | `segbin_app` (SELECT/INSERT/UPDATE/DELETE on `segbin_db`) created; `web` and `scheduler` use it; root password unchanged | on the live DB (writes rolled back): CREATE/DROP/ALTER/TRIGGER/GRANT/mysql.user refused; triggers fire; full ledger transaction works; GET_LOCK works; reconcile/housekeeping run; `migrate.php` refuses with guidance |
+| Migrations with the admin account | `tools/migrate.ps1` (root password piped from the db container to `migrate.php --password-stdin`; never on a command line, in `.env` or the web environment) | run on the live stack (`--status`, no-op apply) |
+| Nested old copy | moved to `Desktop\segbin_archive\nested-old-copy-ncp3106_2026_dinocencio-20261201\` (outside the project, Git and the Docker build context); its gitlink removed from the outer index; `README.txt` next to it | before: 15 commits all in the main repo, no stash, no changes, 2 empty untracked files; after: 198 files, `git fsck --full` clean, 15 commits |
+| First administrator | flow verified under the restricted DB account on a scratch DB (code -> account -> admin dashboard; code single-use; stored only as a hash; not in any file). **Live DB: still 0 administrators** (to be created by you) | ad-hoc check + phase1 B, phase2 M25 |
+| Reward expiry schedule | compose service `scheduler` (same image/code/account, `tools/housekeeping.php` every 15 s, restart unless-stopped); XAMPP: Task Scheduler command documented, **not executed** | `tests/scheduler.sh` 15/15 |
+| Legacy approvals | red "Legacy approvals need a decision" card + count, row label, filter; refund only with "NOT handed out" confirmation + reason (server-side, also for direct POST); no plain Cancel button for those rows; audited | phase2 L8b-L11b |
+| Rollback procedure | executed on a scratch DB with the real WebApp code: trigger refusal without the step, documented trigger removal, old code works, `migrate.php --reapply=002`, `reconcile.php --book-rollback-differences` (new) books the difference once without changing balances | `tests/rollback.sh` group B |
+| Backup script | `tools/backup.ps1` fixed for Windows PowerShell 5.1 (its readability check never worked there: embedded quotes are stripped) and now fails on an incomplete dump | run on the live stack |
 
-Also: `php -l` on every changed PHP file (0 problems), `node --check` on the changed JS files, `tools/backup.ps1` run end to end (dump written outside the project, `users` table found).
+Defects found and fixed during finalization: (1) my first legacy-guard version read `$o` inside a closure that did not capture it,
+so even confirmed refunds were refused; caught by the new tests L8g-L11b (7 failures), fixed. (2) Test containers without an
+explicit `APP_ENV` silently became development once `.env` said so (the project folder, including `.env`, is mounted); every
+test container now sets `APP_ENV` explicitly. (3) `backup.ps1` / the first `migrate.ps1` were broken by Windows PowerShell 5.1
+quote stripping and pipe re-encoding (BOM); rewritten without embedded double quotes, ASCII pipe encoding, BOM tolerated.
+Not done on purpose: no root password change, no `down -v`, no push/merge, nothing on the group member's laptop.
 
-### Untested or not possible here
-- **Group member's laptop**: not tested (different DB/config possible). Use the commands in `docs/PHASE1_SECURITY.md`.
-- **XAMPP/Apache outside Docker**: not tested. Needs `AllowOverride All` (XAMPP default) for `.htaccess`; settings come from `.env`.
-- **Browser UI**: `login.html`/`script.js` (activation-code field, removed card list) were checked by `node --check` and by exercising the same API calls, **not clicked through in a real browser**. Please do a manual pass.
-- **Roboflow/camera**: the inference container was not running here (only the authorisation of the diagnostics page was tested; an actual detection was not).
-- **Hardware (RFID reader, ESP32, servos, ultrasonic, deposit sensor)**: nothing connected; hardware endpoints are deliberately disabled.
+## Baseline found on this machine (2026-12-01), before Phase 1-2 changes
+- Git: `WebApp` = `origin/WebApp` = `0d71ef0`, clean. `.env` not tracked.
+- **The running Docker stack was started from the pre-Phase-1 compose file** (`APP_ENV=development`, a `BIN_KEY` variable,
+  inference published on `0.0.0.0:9001`), and **the live database had never been migrated** (no `schema_migrations`). Because
+  the web container bind-mounts the source, Phase 1 code was running on the old schema: **login and public statistics returned
+  HTTP 500** (missing `login_attempts` / `is_simulated`). This is exactly the "pending migration not detected" gap.
+- Live data: 1 user (simulated card `9000000002`, 0 points), 4 simulated cards, 0 deposits / redeems / alerts.
+- **Nested old copy `ncp3106_2026_dinocencio/`** (gitlink to commit `798ba9b`): its PHP was served over HTTP (200). In Docker it
+  cannot reach the database (it leaked a stack trace with file paths); on XAMPP (`localhost`, `root`, empty password) it would
+  connect to the real database with the old unauthenticated registration and user management.
+- Backups (outside the project, readability verified): `..\segbin_backups\pre-phase1-20261201-003056.sql` (restored into a
+  scratch DB, row counts matched 1/4/0/0/0, scratch dropped) and `..\segbin_backups\pre-phase2-live-20261201-010046.sql`
+  (taken right before migrating; identical content).
+- Live database then migrated (001 + 002, additive): the one balance is unchanged, reconciliation consistent, site works again.
+  The running containers were **not** recreated (their stale environment is listed under limitations).
 
-## Remaining vulnerabilities and limitations after Phase 1
-1. **No administrator exists in the live database yet.** Run `tools/provision_admin.php` (see the guide). The old way (claiming the public admin card) no longer exists.
-2. **Throttle limits are per address and per account.** Behind Docker Desktop every client can appear as one address, so a single abuser can trip the shared limits (login 40/15 min, registration 30/15 min) for everyone, and repeated wrong passwords lock one account for 15 minutes (a known trade-off).
-3. Points are still one mutable counter; admin edits are now audited but not ledgered (Phase 2). Rewards, stock, redemption lifecycle unchanged (Phase 2).
-4. Deleting a user still leaves orphaned deposits/redeems/alerts (no foreign keys yet); `delete_account` still has no password re-check.
-5. A leftover simulated account (`9000000002`, "Merylle Marquez") can still log in to the student portal in production. Remove with `php tools/card.php remove-dev` before go-live (requires your decision: it deletes that test account).
-6. Database still uses the `root` user with the documented default password (changing it would break existing volumes). Not published outside Docker.
-7. The Roboflow inference server has no login. Compose now binds it to localhost, but **the laptop that already runs it is outside this repository**: restrict it with that machine's firewall and disable custom Python execution there.
-8. Logout works over GET; no idle session timeout; no Content-Security-Policy; Google Fonts still loaded from the internet.
-9. The activation code sits in the admin's server-side session briefly between issuing and display.
-10. The audit log is written best-effort (a failed audit write is logged, not blocking). Transactional audit comes with Phase 2.
-11. Existing timestamps display the DB's UTC clock under a Manila label (pre-existing, unchanged).
-12. Pending migration is not auto-detected: running new code on an unmigrated database fails with a generic 500/503. Always run `tools/migrate.php`.
+## Remaining Phase 1 corrections (done)
+| Correction | Implementation | Evidence |
+|---|---|---|
+| Simulated accounts cannot authenticate in production, incl. existing sessions | `auth.php` refuses; `current_user()` ends a simulated session when not in development | phase2 S4, S6b, S6c |
+| Schema version check + safe maintenance | `config.php`: `SCHEMA_VERSION = '002'`; pending / running / interrupted migration -> HTTP 503 maintenance page, CLI tools exit 2; `migrate.php --to=NNN` | phase2 M1-M1e, M17, M22 |
+| POST logout with CSRF | `logout.php` (GET shows a confirmation form only); all portal / admin links replaced by POST forms; cookie deleted | phase2 O1-O7 |
+| Idle expiry + secure regeneration | `SESSION_IDLE_MINUTES` (30), `SESSION_MAX_HOURS` (12); new id at login; rotation every min(15 min, idle/2) with a 60-second hand-over so in-flight requests survive and the old id dies | phase2 I1-I6, phase1 C4 |
+| Dedicated database account (prepared, not switched) | `tools/create_app_db_user.php` (SELECT/INSERT/UPDATE/DELETE on one DB); compose uses `DB_APP_USER`/`DB_APP_PASSWORD` when set, root otherwise; `migrate.php` explains the admin account | phase2 U1-U9 |
+| Atomic audit for critical admin operations | `audit_tx()` inside the same transaction (points, penalties, reversals, settings, rewards, stock, request transitions, user edits/deactivation, cards, codes, bin emptied); audit table append-only | phase2 Q1-Q2 (forced audit failure -> nothing changed) |
+| First-administrator provisioning | unchanged and re-verified: CLI only, one-time hashed code | phase1 B1-B4, N; phase2 M25, Z9 |
+| Sensitive-file restrictions for new files | `.htaccess` also blocks `ncp3106_2026_dinocencio/`; new files live in protected folders | phase1 A1, phase2 Z9 (15 paths) |
 
-## Decisions needed before Phase 2
-1. Remove the leftover simulated account on the live DB now, or keep it for development?
-2. Reward catalogue seed: keep the three current rewards (kit 100, tumbler 250, voucher 500) with what initial stock?
-3. Opening balances: only the current balance per user (as a documented `opening_balance` ledger row). Confirm.
-4. Where the daily earning cap and penalty amounts live (settings table, admin-editable) and their first values (not set yet, by your instruction).
-5. Should "Mark claimed" be performed by any admin, and what happens to approved-but-unclaimed rewards after 7 days (default: expire and refund)?
+## Phase 2 summary
+- **Points ledger** (`points_ledger`, append-only, UNIQUE `ref` per event): opening balance, earning, reservation, refund,
+  penalty, adjustment, reversal. `users.points` = cached available balance, changed only by `ledger_post()` under a row lock;
+  DB triggers enforce it. Available / reserved / lifetime earned / redeemed / penalties are shown separately.
+- **Opening balances:** one `opening_balance` row per nonzero balance, exactly the current balance; no history invented.
+  Old pending/approved requests are marked `legacy` (already deducted: never charged again, no stock).
+- **Settings table** (admin-editable, audited): 5 / 3 / 10 points, daily limit 0 (off), penalties empty (not configured),
+  7 / 7 expiry days. Development uses the suggested 10 / 20 penalties only while empty.
+- **Rewards and inventory** (`rewards`): the three rewards with unchanged names and prices, real stock 0 until counted by an
+  administrator; separate simulated stock; optional development-only rewards via `tools/seed_dev_rewards.php`.
+- **Lifecycle** pending -> approved -> claimed; rejected / cancelled / expired refund once and return stock; claimed is final.
+  Enforced server-side under row locks. Expiry: page loads + `tools/expire_redemptions.php` (schedule documented).
+- **Penalties** only by an administrator, with confirmation, incident reference and reason; capped at the available balance;
+  requested and actual amounts stored; one per user + type + incident; reversible once.
+- **Deactivation instead of deletion** (admin and student self-service); accounts without any history can still be deleted.
+- **Portals:** student: available / reserved / lifetime, rewards with stock, references, expiry dates, points history,
+  penalties with reasons. Admin: Reward requests (approve / reject with reason / mark claimed / cancel / expire, filters),
+  **Rewards and stock**, **Points and penalties** (settings, adjustment, penalty, ledger with reversal, reconciliation),
+  **Audit history**. Same portal design; Ian's public home untouched.
 
-## Git synchronisation with origin/WebApp (2026-12-01)
-- Remote had one new commit: `2e88261` (IanZarceno, "updated ui design, ginitna yung mascot"): rewrote `app.css`, `app.js`, `index.html` (public home redesign: top tabs, sorting game, mascot).
-- No textual conflicts with Phase 1. **One functional collision:** `app.css`/`app.js` are also the student/admin portal shell (`layout.php`). The redesign dropped the portal styles and the view switching/auto-refresh, which broke the portal pages on `origin/WebApp` itself (independent of Phase 1).
-- Resolution (nothing of the teammate's work was discarded or edited): his three files are kept byte-identical; the previous shell is preserved as `portal.css` / `portal.js` (identical to the pre-redesign `app.css`/`app.js`) and `layout.php` now loads those. The public home keeps using his `app.css`/`app.js`.
-- Re-run of the whole suite on the merged tree: **220 passed, 0 failed** (207 earlier + 13 integration checks, group S).
-- Not verified: how the redesigned home and the portal pages *look* in a browser (only asset wiring and served content were checked).
+## Test evidence
+Final runs (real HTTP requests, CLI and SQL against throw-away containers and scratch databases; the live DB only read):
+- `bash tests/phase1.sh setup && bash tests/phase1.sh run`: **228 passed, 0 failed** (re-run at the Phase 2 checkpoint, 2026-12-01)
+- `bash tests/phase2.sh run`: **264 passed, 0 failed** (256 + 8 new legacy-approval checks L8b-L9b)
+- `bash tests/rollback.sh run`: **22 passed, 0 failed** (group B: documented rollback to the WebApp code and roll-forward, scratch DB)
+- `bash tests/scheduler.sh run`: **15 passed, 0 failed** (scheduler failure recovery, idempotency, concurrency; live scheduler checks)
+- Live database: `tools/reconcile.php` (run as `segbin_app`): RESULT consistent
+
+Earlier runs that failed and why (fixed in the tests unless stated): phase2 run 1, 16 failures, all from the harness: curl
+`--parallel` shares one cookie engine between transfers (requests went out with the wrong session); a missing `2>&1`; SQL quoting.
+Phase2 run 2: 1 failure, a **real application defect**: replaying an already-used redemption submission was refused (safe) but
+with the wrong message ("not enough points"); fixed in `lib/rewards.php` (request key checked first). Phase1 run 1: J6 failed
+because the test hard-coded the simulated student's name from another machine ("Merylle"; here "Meril"), which also meant
+J3/J5/J7 had been passing without checking anything; the test now reads the name from the database.
+
+| Group (phase2) | What was proven |
+|---|---|
+| M migration | staged `--to=001`; maintenance 503 + CLI exit 2 while pending, running or interrupted; balances identical; 6 opening rows (none for 0); no invented history; old requests unchanged, legacy + references, no re-deduction; catalogue prices kept, stock 0; retired reward kept inactive; repeated + forced re-run: no duplicates; interrupted after 9 statements, resumed, identical to the clean run |
+| L legacy | old pending approved then claimed (no ledger movement); legacy approval flagged on the admin page (label, filter, no plain Cancel button); refund refused without the "NOT handed out" confirmation (also via cancel) and without a reason; with both: refunded once, audited, second refused; old declined cannot reopen; student cancels old pending once |
+| R stock/concurrency | stock 0 refuses; 8 simultaneous requests with 300 points: exactly 3; last item, 8 simultaneous requests from 2 students: one winner, loser untouched; same submission 6x at once: one reservation; replay refused; 6 simultaneous cancellations: one refund, one unit back |
+| T transitions | claim pending, approve/claim rejected, reject approved, student cancel approved, student calling admin actions (403), expire not due, all actions on claimed, cancel someone else's: refused; states unchanged |
+| X expiry | job expires overdue pending once, second run nothing; claimed never expired; configurable 3/5 days; overdue approved expires on a page load; 3 race rounds of claim x3 + expire x3 + job x3 at the deadline: exactly one outcome and matching refund count |
+| H history | price/name edit keeps request snapshots, new request uses new price, change audited; used reward cannot be deleted; deactivated reward hidden and not redeemable by direct POST; unused reward deletable; dev reward refused in production |
+| P penalties | unconfigured amount refused in production; dev suggested 10; confirmation required; capped at balance (10 requested, 4 deducted, 0 left); duplicate incident refused; zero-balance penalty records actual 0; reversal once; reversal that would go negative refused; duplicate adjustment once; self-adjustment refused; reason required; student sees reasons, requested vs deducted |
+| A authorization | 7 student POSTs (adjust, settings, penalty, stock, price, approve, reverse) 403; pages 403 / anonymous 302; missing CSRF 403; nothing changed; every cached balance equals its ledger sum |
+| S simulated | dev rewards refused in production, seeded once in dev; simulated login refused in production and its existing session ended; simulator earnings through the ledger (flagged); daily limit 25 pays 5 then 0; simulated stock used, real stock untouched; real student cannot see/redeem dev rewards; production hides simulated rewards/requests and refuses to act on them; real balances, real ledger and public statistics unchanged |
+| D deactivation | user with history deactivated (deposits, reports, ledger, balance kept), cannot log in; user without history deleted; student self-close keeps history, session ended |
+| G guards | DB refuses direct points update, ledger/audit update/delete, new user with points; reconcile detects a bypass (exit 1) |
+| I sessions | rotation after half the idle time, old id valid only during the hand-over, idle logout |
+| O logout | GET does not log out, POST without token 403, POST with token logs out |
+| U DB account | restricted account created once; grants DML on one DB only; DROP/ALTER/CREATE/drop trigger/other DB/ledger delete refused; site, login and a ledger write work with it; migrate refuses with guidance |
+| Q atomic audit | with the audit insert forced to fail, adjustment / stock / settings / reject all fail and change nothing |
+| Z final | reconcile consistent, no negative balance, unique refunds, legacy hardware endpoint 503 (dev + prod), no real deposit earned points, teammate files byte-identical to origin/WebApp, public home without portal assets and portal without app.css, 15 internal paths 403, new admin pages 200, live DB unchanged |
+
+Also: `php -l` on every PHP file (0 errors), `bash -n` on both suites, `docker compose config` (root default, `DB_APP_*` override).
+
+### Not tested / not possible here
+- **Real browser:** pages were exercised through the same HTTP requests a browser sends, not clicked (see the checklist in the
+  final report). Layout of the new admin pages was not visually checked.
+- **XAMPP / Apache outside Docker, group member's laptop:** not tested.
+- **AI detection and hardware** (camera, RFID reader, ESP32, sensors): not tested; hardware endpoints remain disabled.
+- **Windows Task Scheduler entry** for the expiry job: documented, not installed on this machine (the command itself was tested).
+- `SESSION_MAX_HOURS` (absolute limit) was not waited out (12 h); only the idle limit was tested.
+
+## Remaining vulnerabilities and limitations (after the Phase 2 finalization)
+Resolved on this laptop: stale container environment (recreated, BIN_KEY gone, inference on localhost), root connection
+(`segbin_app`), nested old copy (archived outside the project). Still open:
+1. **No administrator exists in the live database.** Create one: `docker compose exec -T web php tools/provision_admin.php`.
+2. **The group member's laptop has none of the finalization steps** (containers, DB account, archive): procedure in
+   `docs/PHASE2_POINTS.md`, "Dedicated database account". Nothing was done or verified there.
+3. **This laptop runs in development mode** on purpose (simulator). It must not serve the real bin.
+4. The MariaDB root password is the compose default unless `DB_PASSWORD` was set before the volume was created; the database
+   port is not published outside Docker, but anyone with Docker access (or code execution in a container on that network) could
+   use it. Changing it is a separate, deliberate step (not done).
+5. **Real stock is 0** for all rewards until an administrator counts and enters it; production penalty amounts are not set.
+6. DB triggers protect against code mistakes, not against someone with direct SQL access (who can set `@segbin_ledger`).
+7. Throttling per address (Docker Desktop may show every client as one address), as in Phase 1.
+8. Timestamps: the DB clock is UTC and is displayed under a Manila label (pre-existing). Expiry comparisons run inside the
+   database and are unaffected; the daily earning limit counts from midnight Asia/Manila.
+9. No Content-Security-Policy; Google Fonts loaded from the internet; the Roboflow inference server has no login.
+10. The activation code is held briefly in the admin's session between issuing and display (Phase 1 item).
+11. Windows Task Scheduler (XAMPP) entry documented but never executed; XAMPP itself untested.
+
+## Decisions taken for Phase 3 (2026-12-01)
+- Device identity: one registered identity and its own random credential per ESP32 and per camera kiosk, simulated and physical
+  identities separate; activation / deactivation / revocation / rotation; never in browser JavaScript; rate limiting, replay
+  protection, authenticated heartbeat, authorization on every request; HTTP API (TLS preferred; HTTP only on an isolated LAN).
+- Real points need TRUSTED physical deposit verification; the sensor is not chosen yet, so real accounts cannot earn yet.
+  Camera, object disappearance, ultrasonic change or servo acknowledgement alone are never proof. Simulated verification is
+  development-only.
+- Evidence is recorded per session (no video, no unnecessary personal data); failed/abandoned sessions are not cheating;
+  penalties only by an administrator for confirmed deliberate abuse with reason and evidence reference.
+- Points 5 / 3 / 10, daily limit off, development penalties 10 / 20; production penalties and stock set by an administrator.
+- Manual adjustments: password re-authentication, explicit confirmation, reason, atomic audit (no second administrator).

@@ -9,7 +9,7 @@ $st->execute([$like, $like, $like]);
 $users = $st->fetchAll();
 
 $stats = $pdo->query("SELECT COUNT(*) n, COALESCE(SUM(points),0) p, SUM(status='active') a FROM users" . (dev_mode() ? '' : ' WHERE is_simulated = 0'))->fetch();
-$flash = $_GET['msg'] ?? '';
+$flash = $_GET['msg'] ?? ''; $ferr = $_GET['err'] ?? '';
 ?>
 <!DOCTYPE html>
 <html lang="en"><head>
@@ -28,15 +28,16 @@ th{font-family:var(--display)}.tag{padding:2px 10px;border-radius:99px;backgroun
 </style></head>
 <body>
 <header class="nav"><div class="wrap"><a href="index.html" class="logo" style="display:flex;align-items:center;gap:10px"><img src="assets/logo.png" alt="" style="height:44px"><span style="font-family:var(--display);font-weight:700;font-size:1.5rem;letter-spacing:-.02em;color:var(--ink)"><b style="color:#1E8A4C">SSeg</b>Bin</span></a>
-<nav class="links" style="display:flex"><a href="admin.php">Dashboard</a><a href="index.html">Site</a><a href="logout.php" class="cta">Log out</a></nav></div></header>
+<nav class="links" style="display:flex"><a href="admin.php">Dashboard</a><a href="index.html">Site</a><form method="post" action="logout.php" style="display:inline"><input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><button class="cta" type="submit" style="border:0;cursor:pointer;font:inherit;font-weight:600;background:var(--ink);color:var(--paper);margin-left:8px;padding:9px 20px;border-radius:99px">Log out</button></form></nav></div></header>
 
 <main class="wrap adm">
   <h1>Users</h1>
   <?php if ($flash): ?><p class="note" style="margin-bottom:20px"><?= h($flash) ?></p><?php endif; ?>
+  <?php if ($ferr): ?><p class="note" style="background:#f6dcd6;color:#8a2b19;margin-bottom:20px"><?= h($ferr) ?></p><?php endif; ?>
   <div class="stats">
     <div><b><?= (int)$stats['n'] ?></b>registered</div>
     <div><b><?= (int)$stats['a'] ?></b>active</div>
-    <div><b><?= (int)$stats['p'] ?></b>total EcoPoints</div>
+    <div><b><?= (int)$stats['p'] ?></b>available EcoPoints</div>
   </div>
   <form class="bar" method="get">
     <input name="q" value="<?= h($q) ?>" placeholder="Search name, RFID, or email">
@@ -50,14 +51,15 @@ th{font-family:var(--display)}.tag{padding:2px 10px;border-radius:99px;backgroun
     <tr>
       <td><?= h($u['full_name']) ?></td><td><?= h($u['rfid']) ?></td><td><?= h($u['email']) ?></td>
       <td><?= h($u['role']) ?></td>
-      <td><span class="tag <?= $u['status'] === 'active' ? '' : 'off' ?>"><?= h($u['status']) ?></span></td>
+      <td><span class="tag <?= $u['status'] === 'active' ? '' : 'off' ?>"><?= h($u['deactivated_at'] ? 'deactivated' : $u['status']) ?></span><?= $u['is_simulated'] ? ' <span class="tag">simulated</span>' : '' ?></td>
       <td><?= (int)$u['points'] ?></td><td><?= h(substr($u['created_at'], 0, 10)) ?></td>
       <td class="acts">
         <a href="form.php?id=<?= (int)$u['id'] ?>"><b>Edit</b></a>
-        <?php if ($u['id'] != $_SESSION['uid']): ?>
-        <form method="post" action="delete.php" onsubmit="return confirm('Delete <?= h(addslashes($u['full_name'])) ?>? This also removes their deposit history.')">
+        <?php if ($u['role'] === 'student'): ?><a href="points.php?u=<?= (int)$u['id'] ?>#ledger">Points</a><?php endif; ?>
+        <?php if ($u['id'] != $_SESSION['uid'] && !$u['deactivated_at']): ?>
+        <form method="post" action="delete.php" onsubmit="return confirm('Remove <?= h(addslashes($u['full_name'])) ?>? An account with any history is DEACTIVATED (history and balance are kept). Only an account without history is deleted.')">
           <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
-          <button class="link">Delete</button>
+          <button class="link">Deactivate</button>
         </form>
         <?php endif; ?>
       </td>

@@ -50,13 +50,24 @@ function throttle_hit($pdo, $bucket) {
 function throttle_clear($pdo, $bucket) { $pdo->prepare('DELETE FROM login_attempts WHERE bucket = ?')->execute([$bucket]); }
 
 /* ---------- audit log ----------
-   $detail must never contain passwords, activation codes, hashes, keys or other secrets. */
-function audit($action, $targetType = '', $targetId = '', $detail = [], $actorId = null, $actorLabel = null) {
+   $detail must never contain passwords, activation codes, hashes, keys or other secrets.
+   audit_tx(): for CRITICAL administrative operations. Call it INSIDE the same database transaction as the change. It throws
+     on failure, so the change and its audit row are committed together or not at all (the audit_log table is append-only).
+   audit():    best-effort, for events that must not fail because of the audit (for example a registration that already committed).
+   Actor: the logged-in user by default. Pass $actorLabel (for example 'system', 'cli') without $actorId to record no user. */
+function audit_write($action, $targetType, $targetId, $detail, $actorId, $actorLabel) {
   global $pdo;
-  try {
-    if ($actorId === null && !empty($_SESSION['uid'])) $actorId = (int)$_SESSION['uid'];
-    if ($actorLabel === null) $actorLabel = PHP_SAPI === 'cli' ? 'cli' : (($_SESSION['role'] ?? '') ?: 'anonymous');
-    $pdo->prepare('INSERT INTO audit_log (actor_user_id, actor_label, action, target_type, target_id, detail, ip) VALUES (?,?,?,?,?,?,?)')
-        ->execute([$actorId, substr($actorLabel, 0, 100), substr($action, 0, 60), substr($targetType, 0, 30), substr((string)$targetId, 0, 64), $detail ? json_encode($detail) : null, client_ip()]);
-  } catch (Throwable $e) { error_log('segbin: audit write failed: ' . get_class($e)); }
+  if ($actorId === null && $actorLabel === null && !empty($_SESSION['uid'])) $actorId = (int)$_SESSION['uid'];
+  if ($actorLabel === null) $actorLabel = PHP_SAPI === 'cli' ? 'cli' : (($_SESSION['role'] ?? '') ?: 'anonymous');
+  $pdo->prepare('INSERT INTO audit_log (actor_user_id, actor_label, action, target_type, target_id, detail, ip) VALUES (?,?,?,?,?,?,?)')
+      ->execute([$actorId, substr($actorLabel, 0, 100), substr($action, 0, 60), substr($targetType, 0, 30), substr((string)$targetId, 0, 64), $detail ? json_encode($detail) : null, client_ip()]);
+}
+function audit_tx($action, $targetType = '', $targetId = '', $detail = [], $actorId = null, $actorLabel = null) {
+  global $pdo;
+  if (!$pdo->inTransaction()) throw new LogicException('audit_tx() must run inside the transaction of the change it records');
+  audit_write($action, $targetType, $targetId, $detail, $actorId, $actorLabel);
+}
+function audit($action, $targetType = '', $targetId = '', $detail = [], $actorId = null, $actorLabel = null) {
+  try { audit_write($action, $targetType, $targetId, $detail, $actorId, $actorLabel); }
+  catch (Throwable $e) { error_log('segbin: audit write failed: ' . get_class($e)); }
 }

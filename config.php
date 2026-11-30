@@ -6,16 +6,52 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 date_default_timezone_set('Asia/Manila');
 
-/* Safe session cookie: HttpOnly, SameSite=Lax, Secure when served over HTTPS. Scripts without a login (CLI tools, device
-   endpoints) define NO_SESSION first and never get a cookie. */
+/* ---------- sessions ----------
+   Safe cookie: HttpOnly, SameSite=Lax, Secure when served over HTTPS. Scripts without a login (CLI tools, device endpoints)
+   define NO_SESSION first and never get a cookie.
+   Idle expiry: SESSION_IDLE_MINUTES (default 30) without a request logs the user out; SESSION_MAX_HOURS (default 12) is the
+   longest a login lasts at all. The session id is replaced at login and then rotated regularly (see session_rotate()). */
+function session_idle_seconds() { return 60 * max(1, min(720, (int)env_val('SESSION_IDLE_MINUTES', '30'))); }
+function session_max_seconds() { return 3600 * max(1, min(72, (int)env_val('SESSION_MAX_HOURS', '12'))); }
+function session_rotate_seconds() { return min(900, intdiv(session_idle_seconds(), 2)); }
+function session_cookie_opts() {
+  return ['lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'];
+}
+/* Move the logged-in session to a new id. The OLD id keeps no login data, only a pointer to the new id for 60 seconds, so a
+   request that was already in flight with the old cookie still works; after that the old id is worthless. */
+function session_rotate() {
+  $data = $_SESSION;
+  $new = session_create_id();
+  $_SESSION = ['moved_to' => $new, 'moved_at' => time()];
+  session_write_close();
+  ini_set('session.use_strict_mode', '0'); session_id($new); session_start(); ini_set('session.use_strict_mode', '1');
+  $_SESSION = $data;
+  $_SESSION['rotated'] = time();
+}
+/* a fresh, empty session (login, logout, expiry): the old id is deleted */
+function session_reset_login($keep = []) { $_SESSION = $keep; session_regenerate_id(true); }
+function session_guard() {
+  $now = time();
+  if (isset($_SESSION['moved_to'])) {
+    if ($now - (int)$_SESSION['moved_at'] > 60) { session_reset_login(); return; }   /* stale rotated id */
+    $to = (string)$_SESSION['moved_to'];
+    session_write_close();
+    ini_set('session.use_strict_mode', '0'); session_id($to); session_start(); ini_set('session.use_strict_mode', '1');
+  }
+  if (empty($_SESSION['uid'])) return;
+  $born = (int)($_SESSION['born'] ?? 0); $seen = (int)($_SESSION['seen'] ?? 0);
+  if (!$born) { $born = $_SESSION['born'] = $now; }
+  if (($seen && $now - $seen > session_idle_seconds()) || $now - $born > session_max_seconds()) { session_reset_login(['expired' => 1]); return; }
+  $_SESSION['seen'] = $now;
+  if ($now - (int)($_SESSION['rotated'] ?? $born) >= session_rotate_seconds()) session_rotate();
+}
 if (PHP_SAPI !== 'cli' && !defined('NO_SESSION') && session_status() === PHP_SESSION_NONE) {
   ini_set('session.use_strict_mode', '1');
   ini_set('session.use_only_cookies', '1');
-  session_set_cookie_params([
-    'lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
-    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-  ]);
+  ini_set('session.gc_maxlifetime', (string)max(1440, session_idle_seconds() + 120));
+  session_set_cookie_params(session_cookie_opts());
   session_start();
+  session_guard();
 }
 
 /* Database. The password is never put in an error message. */
@@ -32,6 +68,26 @@ try {
   exit('Service temporarily unavailable.');
 }
 
+/* ---------- schema version ----------
+   The code below needs the database at SCHEMA_VERSION. If a migration is missing, or one is running / was interrupted
+   (status 'started'), web requests get a maintenance page (HTTP 503) instead of failing half-way, and CLI tools stop.
+   tools/migrate.php defines SKIP_SCHEMA_CHECK. A database NEWER than the code is accepted (migrations are additive). */
+const SCHEMA_VERSION = '002';
+function schema_state($pdo) {
+  try { $r = $pdo->query("SELECT COALESCE(SUM(version = '" . SCHEMA_VERSION . "' AND status = 'applied'), 0) ok, COALESCE(SUM(status <> 'applied'), 0) busy FROM schema_migrations")->fetch(); }
+  catch (PDOException $e) { return 'missing'; }
+  return (int)$r['busy'] ? 'migrating' : ((int)$r['ok'] ? 'ok' : 'pending');
+}
+if (!defined('SKIP_SCHEMA_CHECK') && ($schemaState = schema_state($pdo)) !== 'ok') {
+  error_log('segbin: database schema not ready (' . $schemaState . ', code needs ' . SCHEMA_VERSION . '). Run tools/migrate.php');
+  if (PHP_SAPI === 'cli') { fwrite(STDERR, "The database is not up to date ($schemaState; this code needs migration " . SCHEMA_VERSION . "). Back up, then run: php tools/migrate.php\n"); exit(2); }
+  http_response_code(503);
+  header('Retry-After: 120');
+  header('Cache-Control: no-store');
+  header('Content-Type: text/plain; charset=utf-8');
+  exit('SegBin is being updated (maintenance). Please try again in a few minutes.');
+}
+
 /* ---------- mode ----------
    PRODUCTION is the default. Development features (the bin simulator, simulated cards) exist only when APP_ENV=development
    is set on purpose. Hardware (ESP32) endpoints do not depend on this: they are disabled until the disposal-session backend exists. */
@@ -45,17 +101,13 @@ function is_dev_rfid($rfid) { return strncmp((string)$rfid, DEV_RFID_PREFIX, str
    $col = the column holding a users.id, for example "d.user_id". */
 function sim_filter($col) { return dev_mode() ? '' : " AND $col IN (SELECT id FROM users WHERE is_simulated = 0)"; }
 
-/* Bin categories. led = colour the bin LED shows when the deposit is correct. */
+/* Bin categories. led = colour the bin LED shows when the deposit is correct.
+   Points per category are NOT here any more: they live in the settings table (administrator-editable, cat_points()).
+   Rewards live in the rewards table (catalogue + inventory), see lib/rewards.php. */
 const CATS = [
-  'bio' => ['name' => 'Biodegradable',     'points' => 5,  'led' => 'Green', 'color' => '#6fd04a', 'css' => 'var(--bio)'],
-  'non' => ['name' => 'Non-biodegradable', 'points' => 3,  'led' => 'Grey',  'color' => '#c3cbd0', 'css' => 'var(--non)'],
-  'rec' => ['name' => 'Recyclable',        'points' => 10, 'led' => 'Blue',   'color' => '#3d9bff', 'css' => 'var(--rec)'],
-];
-
-const REWARDS = [
-  'kit'     => ['name' => 'School supplies kit',       'cost' => 100, 'desc' => 'Notebooks, pens, and folders from the school booth.'],
-  'tumbler' => ['name' => 'Reusable tumbler',          'cost' => 250, 'desc' => 'An insulated bottle to cut down on single-use plastic.'],
-  'voucher' => ['name' => 'Canteen or co-op voucher',  'cost' => 500, 'desc' => 'Good for a meal or groceries.'],
+  'bio' => ['name' => 'Biodegradable',     'led' => 'Green', 'color' => '#6fd04a', 'css' => 'var(--bio)'],
+  'non' => ['name' => 'Non-biodegradable', 'led' => 'Grey',  'color' => '#c3cbd0', 'css' => 'var(--non)'],
+  'rec' => ['name' => 'Recyclable',        'led' => 'Blue',   'color' => '#3d9bff', 'css' => 'var(--rec)'],
 ];
 
 /* Items for the bin simulator: [name, category, why] */
@@ -95,11 +147,14 @@ function current_user() {
     $s = $pdo->prepare('SELECT id, full_name, role, status, is_simulated FROM users WHERE id = ?');
     $s->execute([(int)$_SESSION['uid']]);
     $row = $s->fetch();
-    if ($row && $row['status'] === 'active') { $u = $row; $_SESSION['role'] = $row['role']; $_SESSION['name'] = $row['full_name']; }
+    /* simulated (test) accounts exist only in development mode: an existing session of one is ended in production */
+    if ($row && $row['status'] === 'active' && (!(int)$row['is_simulated'] || dev_mode())) { $u = $row; $_SESSION['role'] = $row['role']; $_SESSION['name'] = $row['full_name']; }
     else { $_SESSION = []; }
   }
   return $u;
 }
+/* who is acting, for the lifecycle functions */
+function actor() { $u = current_user(); return $u ? ['id' => (int)$u['id'], 'role' => $u['role']] : null; }
 function require_admin() {
   $u = current_user();
   if (!$u) { header('Location: login.html'); exit; }
@@ -117,8 +172,12 @@ function require_dev() { if (!dev_mode()) { http_response_code(404); exit('Not f
 /* ---------- small helpers used by the new pages ---------- */
 function rows($pdo, $sql, $params = []) { $s = $pdo->prepare($sql); $s->execute($params); return $s->fetchAll(); }
 
-/* redirect back to a page with a message (ok) or an error */
-function go($page, $msg, $ok = true) { header('Location: ' . $page . '?' . ($ok ? 'msg=' : 'err=') . urlencode($msg)); exit; }
+/* redirect back to a page with a message (ok) or an error. $page may end with #view */
+function go($page, $msg, $ok = true) {
+  [$p, $hash] = array_pad(explode('#', $page, 2), 2, '');
+  header('Location: ' . $p . (strpos($p, '?') === false ? '?' : '&') . ($ok ? 'msg=' : 'err=') . urlencode($msg) . ($hash !== '' ? '#' . $hash : ''));
+  exit;
+}
 
 /* a bin counts as full while it has an open alert */
 function bin_full($pdo, $bin) {
@@ -134,11 +193,8 @@ function dep_pill($s) {
   $m = ['accepted' => ['Accepted', 'ok'], 'wrong' => ['Wrong bin', 'bad'], 'blocked' => ['Bin full', 'warn']];
   return pill(...($m[$s] ?? [$s, '']));
 }
-function red_pill($s) {
-  $m = ['pending' => ['Pending', 'warn'], 'approved' => ['Approved', 'ok'], 'declined' => ['Declined', 'bad']];
-  return pill(...($m[$s] ?? [$s, '']));
-}
-function alert_pill($s) { return $s === 'open' ? pill('Open: bin full', 'bad') : pill('Emptied', 'ok'); }
+function red_pill($s) { return pill(...(REDEEM_STATES[$s] ?? [$s, ''])); }
+function alert_pill($s) { return $s === 'open' ? pill('Open: bin full', 'bad') : ($s === 'cancelled' ? pill('Cancelled') : pill('Emptied', 'ok')); }
 
 /* ---------- progress helpers (dashboards) ---------- */
 function initials($name) {
@@ -146,13 +202,6 @@ function initials($name) {
   foreach (array_slice(preg_split('/\s+/', trim($name)), 0, 2) as $w)
     $out .= function_exists('mb_substr') ? mb_strtoupper(mb_substr($w, 0, 1)) : strtoupper(substr($w, 0, 1));
   return $out !== '' ? $out : '?';
-}
-
-/* the next reward a user is working toward: [name, cost, pct, need], or null when every reward is unlocked */
-function next_reward($pts) {
-  foreach (REWARDS as $r)
-    if ($pts < $r['cost']) return ['name' => $r['name'], 'cost' => $r['cost'], 'pct' => (int)round($pts / $r['cost'] * 100), 'need' => $r['cost'] - $pts];
-  return null;
 }
 
 /* stacked bar of accepted items per bin, with a legend. $c = ['bio' => n, 'non' => n, 'rec' => n] */
@@ -192,3 +241,5 @@ function bin_tiles($pdo, $admin = false) {
 }
 
 require_once __DIR__ . '/lib/security.php';
+require_once __DIR__ . '/lib/ledger.php';
+require_once __DIR__ . '/lib/rewards.php';

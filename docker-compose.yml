@@ -8,6 +8,7 @@ services:
   web:
     restart: unless-stopped
     build: .
+    image: segbin-web   # explicit name, so the scheduler below can reuse it whatever the project folder is called
     ports:
       - "${WEB_PORT:-8080}:80"
     volumes:
@@ -16,8 +17,11 @@ services:
       APP_ENV: ${APP_ENV:-production}   # production unless you set APP_ENV=development in .env on purpose (enables the bin simulator)
       DB_HOST: db
       DB_NAME: segbin_db
-      DB_USER: root
-      DB_PASS: ${DB_PASSWORD:-segbin-root}
+      # Default: root (unchanged, works with every existing volume). After running tools/create_app_db_user.php you may set
+      # DB_APP_USER / DB_APP_PASSWORD in .env to use the restricted account instead (docs/PHASE2_POINTS.md).
+      DB_USER: ${DB_APP_USER:-root}
+      DB_PASS: ${DB_APP_PASSWORD:-${DB_PASSWORD:-segbin-root}}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
       # The "inference" profiles below answer to the name "inference" on the internal network.
       # Running Roboflow separately on the host instead? Put INFERENCE_URL=http://host.docker.internal:9001 in .env.
       # (Inside a container, "localhost" means the container itself, so it cannot be used here.)
@@ -27,6 +31,30 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # Background jobs (no web server, no published port): expires overdue reward requests and, from Phase 3, times out disposal
+  # sessions and hardware commands. Same image, code and database account as "web". Every run is a fresh PHP process, so a
+  # database restart, a maintenance window (exit 2) or one failed run never stops the loop; runs are idempotent and lock-guarded.
+  scheduler:
+    restart: unless-stopped
+    image: segbin-web   # the image built for "web" (no separate build)
+    pull_policy: never
+    working_dir: /var/www/html
+    command: ["sh", "-c", "echo scheduler started, every $${SCHEDULER_INTERVAL}s; while :; do php tools/housekeeping.php || echo \"housekeeping exited with $$?\"; sleep $${SCHEDULER_INTERVAL}; done"]
+    volumes:
+      - .:/var/www/html
+    environment:
+      SCHEDULER_INTERVAL: ${SCHEDULER_INTERVAL:-15}
+      APP_ENV: ${APP_ENV:-production}
+      DB_HOST: db
+      DB_NAME: segbin_db
+      DB_USER: ${DB_APP_USER:-root}
+      DB_PASS: ${DB_APP_PASSWORD:-${DB_PASSWORD:-segbin-root}}
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_started
 
   db:
     restart: unless-stopped

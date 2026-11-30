@@ -18,9 +18,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$uid) go('codes.php', 'The card number must be 4 to 32 letters or digits (exactly as the reader prints it).', false);
     $sim = is_dev_rfid($uid) ? 1 : 0;
     if ($sim && !dev_mode()) go('codes.php', 'That number range is reserved for simulated cards.', false);
-    try { $pdo->prepare('INSERT INTO cards (rfid, label, role, is_simulated) VALUES (?,?,?,?)')->execute([$uid, $label !== '' ? $label : 'Segbin card', $role, $sim]); }
-    catch (PDOException $e) { go('codes.php', 'That card is already in the list.', false); }
-    audit('card_added', 'card', $uid, ['role' => $role, 'label' => $label]);
+    try {
+      tx(function ($pdo) use ($uid, $label, $role, $sim) {   /* the card and its audit row are saved together, or not at all */
+        $pdo->prepare('INSERT INTO cards (rfid, label, role, is_simulated) VALUES (?,?,?,?)')->execute([$uid, $label !== '' ? $label : 'Segbin card', $role, $sim]);
+        audit_tx('card_added', 'card', $uid, ['role' => $role, 'label' => $label]);
+      });
+    } catch (PDOException $e) { go('codes.php', is_duplicate($e) ? 'That card is already in the list.' : 'Saving failed. Nothing was changed.', false); }
     go('codes.php', 'Card added. Issue an activation code for it when its owner is ready to register.');
   }
 
@@ -30,16 +33,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$card) go('codes.php', 'Unknown card.', false);
 
     if ($act === 'revoke') {
-      $r = $pdo->prepare('UPDATE activation_codes SET revoked_at = NOW() WHERE card_uid = ? AND used_at IS NULL AND revoked_at IS NULL');
-      $r->execute([$uid]);
-      if ($r->rowCount()) audit('code_revoked', 'card', $uid);
-      go('codes.php', $r->rowCount() ? 'Code revoked.' : 'That card has no unused code.', (bool)$r->rowCount());
+      $n = tx(function ($pdo) use ($uid) {
+        $r = $pdo->prepare('UPDATE activation_codes SET revoked_at = NOW() WHERE card_uid = ? AND used_at IS NULL AND revoked_at IS NULL');
+        $r->execute([$uid]);
+        if ($r->rowCount()) audit_tx('code_revoked', 'card', $uid);
+        return $r->rowCount();
+      });
+      go('codes.php', $n ? 'Code revoked.' : 'That card has no unused code.', (bool)$n);
     }
 
     if ($card['status'] !== 'active') go('codes.php', 'That card is not active.', false);
+    if ($card['is_simulated'] && !dev_mode()) go('codes.php', 'Simulated cards are disabled outside development mode.', false);
     if (rows($pdo, 'SELECT 1 FROM users WHERE rfid = ?', [$uid])) go('codes.php', 'That card already has an account.', false);
-    $code = issue_code($pdo, $uid, $card['role'], $meId);
-    audit('code_issued', 'card', $uid, ['role' => $card['role'], 'valid_days' => code_days()]);   /* never the code itself */
+    $code = tx(function ($pdo) use ($uid, $card, $meId) {
+      $c = issue_code($pdo, $uid, $card['role'], $meId);
+      audit_tx('code_issued', 'card', $uid, ['role' => $card['role'], 'valid_days' => code_days()]);   /* never the code itself */
+      return $c;
+    });
     $_SESSION['new_code'] = ['uid' => $uid, 'code' => pretty_code($code), 'role' => $card['role'], 'days' => code_days()];
     header('Location: codes.php'); exit;
   }
@@ -73,7 +83,7 @@ th{font-family:var(--display)}.tag{padding:2px 10px;border-radius:99px;backgroun
 </style></head>
 <body>
 <header class="nav"><div class="wrap"><a href="index.html" class="logo" style="display:flex;align-items:center;gap:10px"><img src="assets/logo.png" alt="" style="height:44px"><span style="font-family:var(--display);font-weight:700;font-size:1.5rem;letter-spacing:-.02em;color:var(--ink)"><b style="color:#1E8A4C">SSeg</b>Bin</span></a>
-<nav class="links" style="display:flex"><a href="admin.php">Dashboard</a><a href="index.php">Users</a><a href="index.html">Site</a><a href="logout.php" class="cta">Log out</a></nav></div></header>
+<nav class="links" style="display:flex"><a href="admin.php">Dashboard</a><a href="index.php">Users</a><a href="index.html">Site</a><form method="post" action="logout.php" style="display:inline"><input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><button class="cta" type="submit" style="border:0;cursor:pointer;font:inherit;font-weight:600;background:var(--ink);color:var(--paper);margin-left:8px;padding:9px 20px;border-radius:99px">Log out</button></form></nav></div></header>
 
 <main class="wrap adm">
   <h1>Cards and activation codes</h1>

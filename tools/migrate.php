@@ -6,12 +6,27 @@
    or widen; they never drop or delete user data. Every statement is idempotent, because MariaDB DDL commits implicitly and
    cannot be rolled back: if a run is interrupted, the migration stays "started" and the next run simply repeats it safely.
    BACK UP FIRST (docs/PHASE1_SECURITY.md). Needs MariaDB (XAMPP ships it); plain MySQL lacks ADD COLUMN IF NOT EXISTS.
-     --stop-after=N   testing only: stop after N statements to simulate an interrupted run */
+     --stop-after=N   testing only: stop after N statements to simulate an interrupted run
+     --to=NNN         apply migrations only up to version NNN (staged upgrades, test fixtures)
+     --reapply=NNN    run an already applied migration again (roll-forward after a code rollback; every statement is idempotent)
+   While a migration is 'started', the web application shows a maintenance page (config.php, schema check).
+   Needs a database account that may CREATE/ALTER tables and triggers (root). If the application uses a restricted account
+   (tools/create_app_db_user.php), run this tool with DB_USER/DB_PASS of the administrative account (see docs/PHASE2_POINTS.md). */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 define('NO_SESSION', true);
+define('SKIP_SCHEMA_CHECK', true);
+/* --password-stdin [--admin-user=root]: connect as the administrative account, reading its password from the first line of
+   standard input (tools/migrate.ps1 pipes it from the db container). It never appears on a command line or in an environment
+   listing, and the web application keeps its restricted account. */
+if (in_array('--password-stdin', $argv, true)) {
+  $pw = rtrim(preg_replace('/^\xEF\xBB\xBF/', '', (string)fgets(STDIN)), "\r\n");   /* tolerate a byte-order mark from Windows pipes */
+  $au = 'root'; foreach ($argv as $a) if (strncmp($a, '--admin-user=', 13) === 0) $au = substr($a, 13);
+  if ($pw === '' || !preg_match('/^[A-Za-z0-9_]{1,32}$/', $au)) { echo "--password-stdin: no password on standard input (or invalid --admin-user).\n"; exit(1); }
+  putenv('DB_USER=' . $au); putenv('DB_PASS=' . $pw); unset($pw);
+}
 require __DIR__ . '/../config.php';
 
-$opts = getopt('', ['status', 'stop-after:']);
+$opts = getopt('', ['status', 'stop-after:', 'to:', 'password-stdin', 'admin-user:', 'reapply:']);
 $root = dirname(__DIR__);
 function say($s) { echo $s . PHP_EOL; }
 
@@ -27,11 +42,18 @@ if (stripos((string)$pdo->query('SELECT VERSION()')->fetchColumn(), 'mariadb') =
   say('This tool needs MariaDB (XAMPP and the Docker setup both use it). Aborting without changes.'); exit(1);
 }
 
-$pdo->exec("CREATE TABLE IF NOT EXISTS schema_migrations (
+try { $pdo->exec("CREATE TABLE IF NOT EXISTS schema_migrations (
   version VARCHAR(20) NOT NULL, name VARCHAR(120) NOT NULL, checksum CHAR(64) NOT NULL,
   status VARCHAR(12) NOT NULL DEFAULT 'started',
   started_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TIMESTAMP NULL DEFAULT NULL,
-  PRIMARY KEY (version)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+  PRIMARY KEY (version)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"); }
+catch (PDOException $e) {
+  say('This database account may not change the schema (error ' . ($e->errorInfo[1] ?? $e->getCode()) . '). Run migrations with the administrative account:');
+  say('  Windows (Docker):  powershell -ExecutionPolicy Bypass -File tools\migrate.ps1      (reads the root password from the db container, never shown)');
+  say('  Linux/macOS:       docker compose exec -T db printenv MARIADB_ROOT_PASSWORD | docker compose exec -T web php tools/migrate.php --password-stdin');
+  say('  XAMPP:             php tools/migrate.php with DB_USER/DB_PASS of the administrative account set only for that command');
+  exit(1);
+}
 
 $files = glob($root . '/migrations/[0-9][0-9][0-9]_*.sql'); sort($files);
 
@@ -52,10 +74,17 @@ if (!rows($pdo, "SHOW TABLES LIKE 'users'")) {
       if (!preg_match('/^(CREATE DATABASE|USE)\b/i', $st)) $pdo->exec($st);
 }
 
+if (isset($opts['reapply'])) {   /* roll-forward after a code rollback (docs/PHASE2_POINTS.md): mark it started, the loop below resumes it */
+  $rv = str_pad((string)(int)$opts['reapply'], 3, '0', STR_PAD_LEFT);
+  $u = $pdo->prepare("UPDATE schema_migrations SET status = 'started' WHERE version = ? AND status = 'applied'"); $u->execute([$rv]);
+  say($u->rowCount() ? "Migration $rv will be applied again." : "Migration $rv is not applied; nothing to re-apply.");
+}
 $stop = isset($opts['stop-after']) ? (int)$opts['stop-after'] : null;
+$to = isset($opts['to']) ? str_pad((string)(int)$opts['to'], 3, '0', STR_PAD_LEFT) : null;
 $done = 0;
 foreach ($files as $f) {
   $v = substr(basename($f), 0, 3); $name = basename($f); $sum = hash_file('sha256', $f);
+  if ($to !== null && strcmp($v, $to) > 0) { say("$v skipped (--to=$to)"); continue; }
   $row = rows($pdo, 'SELECT * FROM schema_migrations WHERE version = ?', [$v])[0] ?? null;
   if ($row && $row['status'] === 'applied') {
     if ($row['checksum'] !== $sum) say("WARNING: $name changed after it was applied. It was NOT re-run. Add a new migration instead.");

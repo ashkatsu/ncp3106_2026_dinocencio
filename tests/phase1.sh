@@ -17,13 +17,13 @@ BACKUP_SQL="${BACKUP_SQL:-$(ls -t ../segbin_backups/pre-phase1-*.sql 2>/dev/null
 dbpass() { docker exec $DBC printenv MARIADB_ROOT_PASSWORD; }
 sqlx() { docker exec $DBC sh -c "mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\" -N $1 -e \"$2\""; }   # sqlx <db> <sql>
 sqlq() { sqlx $DBNAME "$1"; }
-runweb() { local name=$1 port=$2; shift 2; docker run -d --rm --name "$name" --network $NET -p "$port:80" -v "$ROOT:/var/www/html" -e DB_HOST=db -e DB_USER=root -e DB_PASS="$(dbpass)" "$@" $IMG >/dev/null; }
+runweb() { local name=$1 port=$2; shift 2; docker run -d --rm --name "$name" --network $NET -p "$port:80" -v "$ROOT:/var/www/html" -e DB_HOST=db -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production "$@" $IMG >/dev/null; }
 
 if [ "${1:-}" = "setup" ]; then
   [ -f "$BACKUP_SQL" ] || { echo "no backup file found"; exit 1; }
   sqlx "" "DROP DATABASE IF EXISTS $DBNAME"
   sed "s/\`segbin_db\`/\`$DBNAME\`/g" "$BACKUP_SQL" | docker exec -i $DBC sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"'
-  docker run --rm --network $NET -v "$ROOT:/var/www/html" -w /var/www/html -e DB_HOST=db -e DB_NAME=$DBNAME -e DB_USER=root -e DB_PASS="$(dbpass)" $IMG php tools/migrate.php | tail -2
+  docker run --rm --network $NET -v "$ROOT:/var/www/html" -w /var/www/html -e DB_HOST=db -e DB_NAME=$DBNAME -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production $IMG php tools/migrate.php | tail -2
   docker rm -f segbin-p1-dev segbin-p1-prod segbin-p1-bad >/dev/null 2>&1
   runweb segbin-p1-dev 8081 -e DB_NAME=$DBNAME -e APP_ENV=development
   runweb segbin-p1-prod 8082 -e DB_NAME=$DBNAME
@@ -151,7 +151,7 @@ thr_clear
 
 echo "=== G. Access control (prod): student vs admin vs anonymous"
 login $PROD $JD/p1_stu.jar stud1@test.local "$STUPW" >/dev/null
-for p in admin.php codes.php camera.php bin.php index.php "form.php" "infer_api.php?status=1"; do chk G1 "student blocked from /$p" 403 "$(code -b $JD/p1_stu.jar "$PROD/$p")"; done
+for p in admin.php codes.php camera.php bin.php index.php "form.php" "infer_api.php?status=1" points.php rewards.php audit.php; do chk G1 "student blocked from /$p" 403 "$(code -b $JD/p1_stu.jar "$PROD/$p")"; done
 chk G2 "student can open own dashboard" 200 "$(code -b $JD/p1_stu.jar $PROD/user.php)"
 chk G3 "anonymous redirected from admin.php" 302 "$(code $PROD/admin.php)"
 chk G3b "anonymous infer_api rejected" 401 "$(code "$PROD/infer_api.php?status=1")"
@@ -203,11 +203,13 @@ echo "=== J. Statistics exclude simulated data in production"
 ps=$(curl -s $PROD/public_stats.php)
 has J1 "public stats: 0 accepted items (only simulated deposit exists)" "$ps" '"items":0'
 has J2 "public stats: 0 points counted" "$ps" '"points":0'
-hasnt J3 "leaderboard does not show the simulated student" "$ps" "Merylle"
+SIMN=$(sqlq "SELECT full_name FROM users WHERE rfid='9000000002'" | awk '{print $1}')   # name of the simulated student in THIS database (differs between machines)
+chk J0 "fixture: the simulated student has a name to look for" yes "$([ -n "$SIMN" ] && echo yes || echo no)"
+hasnt J3 "leaderboard does not show the simulated student" "$ps" "$SIMN"
 hasnt J4 "recent activity does not show simulated deposits" "$ps" "Plastic bottle"
-hasnt J5 "admin dashboard (production) hides simulated student" "$(curl -s -b $JD/p1_adm.jar $PROD/admin.php)" "Merylle"
-has J6 "admin dashboard (development) includes simulated student" "$(curl -s -b $JD/p1_dadm.jar $DEV/admin.php)" "Merylle"
-hasnt J7 "public stats also hide it in development mode" "$(curl -s $DEV/public_stats.php)" "Merylle"
+hasnt J5 "admin dashboard (production) hides simulated student" "$(curl -s -b $JD/p1_adm.jar $PROD/admin.php)" "$SIMN"
+has J6 "admin dashboard (development) includes simulated student" "$(curl -s -b $JD/p1_dadm.jar $DEV/admin.php)" "$SIMN"
+hasnt J7 "public stats also hide it in development mode" "$(curl -s $DEV/public_stats.php)" "$SIMN"
 
 echo "=== K. Role/status re-validated from the database on every request"
 sqlq "UPDATE users SET status='disabled' WHERE email='stud1@test.local'" >/dev/null
@@ -229,18 +231,21 @@ post_form(){ curl -s -m 8 -b $JD/p1_adm.jar -d "csrf=$FT&full_name=$1&rfid=$2&em
 has L1 "RFID that is too short rejected" "$(post_form Student+One 12 stud1@test.local student active 0 $SID)" "Check the name"
 has L2 "simulated range rejected in production" "$(post_form Student+One 9000000099 stud1@test.local student active 0 $SID)" "reserved"
 has L3 "admin cannot demote/disable own account" "$(post_form Test+Admin T1ADMIN1 admin1@test.local student active 0 $AID)" "cannot demote"
-post_form Student+One T1ST0001 stud1@test.local student active 50 $SID >/dev/null
-chk L4 "points edit saved" 50 "$(sqlq "SELECT points FROM users WHERE id=$SID")"
-has L5 "points edit is in the audit log (old -> new)" "$(sqlq "SELECT detail FROM audit_log WHERE action='user_updated' AND target_id='$SID' ORDER BY id DESC LIMIT 1")" '"points":[0,50]'
+post_form Student+Uno T1ST0001 stud1@test.local student active 50 $SID >/dev/null
+chk L4 "form can no longer change points (Phase 2: ledger only); the field is ignored" 0 "$(sqlq "SELECT points FROM users WHERE id=$SID")"
+has L5 "user edit is in the audit log (old -> new)" "$(sqlq "SELECT detail FROM audit_log WHERE action='user_updated' AND target_id='$SID' ORDER BY id DESC LIMIT 1")" '"full_name":["Student One","Student Uno"]'
+post_form Student+One T1ST0001 stud1@test.local student active 0 $SID >/dev/null
 chk L6 "student cannot reach form.php POST" 403 "$(code -b $JD/p1_stu.jar -d 'x=1' "$PROD/form.php?id=$SID")"
 
 thr_clear; login $PROD $JD/p1_stu.jar stud1@test.local "$STUPW" >/dev/null
 echo "=== M. Regression: student dashboard, rewards, alerts, admin approvals (prod container)"
-sqlq "UPDATE users SET points=120 WHERE id=$SID" >/dev/null
+PT=$(csrf_of $PROD $JD/p1_adm.jar points.php)   # Phase 2: balances change only through an audited ledger adjustment
+curl -s -o /dev/null -b $JD/p1_adm.jar -c $JD/p1_adm.jar -d "csrf=$PT&act=adjust&user_id=$SID&delta=120&reason=regression+fixture&rk=$(openssl rand -hex 16)" $PROD/points.php
+KID=$(sqlq "SELECT id FROM rewards WHERE code='kit'"); curl -s -o /dev/null -b $JD/p1_adm.jar -c $JD/p1_adm.jar -d "csrf=$PT&act=stock&id=$KID&pool=real&delta=10&reason=regression+fixture" $PROD/rewards.php
 UT=$(csrf_of $PROD $JD/p1_stu.jar user.php)
 has M1 "student dashboard shows EcoPoints" "$(curl -s -b $JD/p1_stu.jar $PROD/user.php)" "120 EcoPoints"
-ua(){ curl -s -o /dev/null -b $JD/p1_stu.jar -d "csrf=$UT&$1" $PROD/user_action.php; }
-aa(){ AT=$(csrf_of $PROD $JD/p1_adm.jar admin.php); curl -s -o /dev/null -b $JD/p1_adm.jar -d "csrf=$AT&$1" $PROD/admin_action.php; }
+ua(){ curl -s -o /dev/null -b $JD/p1_stu.jar -c $JD/p1_stu.jar -d "csrf=$UT&$1&rk=$(openssl rand -hex 16)" $PROD/user_action.php; }
+aa(){ AT=$(csrf_of $PROD $JD/p1_adm.jar admin.php); curl -s -o /dev/null -b $JD/p1_adm.jar -c $JD/p1_adm.jar -d "csrf=$AT&$1" $PROD/admin_action.php; }
 ua "act=redeem&reward=kit"; chk M2 "redeem holds points (120 -> 20) and creates a pending request" "20 pending" "$(sqlq "SELECT CONCAT(points,' ',(SELECT status FROM redeems ORDER BY id DESC LIMIT 1)) FROM users WHERE id=$SID")"
 ua "act=redeem&reward=tumbler"; chk M3 "cannot redeem beyond balance" 1 "$(sqlq "SELECT COUNT(*) FROM redeems")"
 RID=$(sqlq "SELECT id FROM redeems ORDER BY id DESC LIMIT 1"); ua "act=cancel_redeem&id=$RID"; ua "act=cancel_redeem&id=$RID"
@@ -257,7 +262,7 @@ hasnt M11 "login page no longer calls the public card list" "$(curl -s $PROD/scr
 chk M12 "admin Manage users page" 200 "$(code -b $JD/p1_adm.jar $PROD/index.php)"
 
 echo "=== N. Audit trail"
-for a in admin_provisioned account_registered card_added code_issued code_revoked user_updated redeem_approved redeem_declined bin_emptied; do
+for a in admin_provisioned account_registered card_added code_issued code_revoked user_updated redeem_approved redeem_rejected redeem_cancelled redeem_requested points_adjusted reward_stock_changed bin_emptied; do
   chk N1 "audit row exists: $a" yes "$([ "$(sqlq "SELECT COUNT(*) FROM audit_log WHERE action='$a'")" -ge 1 ] && echo yes || echo no)"; done
 allcodes="${ACODE//-/} ${SCODE//-/} ${RC//-/} ${CA//-/} ${CB//-/}"; leak=0
 for c in $allcodes $ACODE $SCODE $RC $CA $CB; do [ "$(sqlq "SELECT COUNT(*) FROM audit_log WHERE detail LIKE '%$c%' OR target_id LIKE '%$c%'")" != 0 ] && leak=1; done
@@ -273,7 +278,8 @@ if [ -n "$RFK" ]; then n=0; for u in login.html index.html camera.php admin.php 
 chk O5 "no DB password in any page" 0 "$(for u in login.html admin.php codes.php; do curl -s -b $JD/p1_adm.jar $PROD/$u; done | grep -c -F "$(dbpass)")"
 
 echo "=== P. Compose configuration"
-cc=$(docker compose config 2>/dev/null)
+: > $JD/empty.env   # the DEFAULT, independent of this PC's .env (a development laptop sets APP_ENV=development there on purpose)
+cc=$(env -u APP_ENV docker compose --env-file $JD/empty.env config 2>/dev/null)
 has P1 "APP_ENV defaults to production" "$cc" "APP_ENV: production"
 hasnt P2 "no BIN_KEY default in compose" "$cc" "BIN_KEY"
 gc=$(docker compose --profile inference-cpu config 2>/dev/null)
@@ -283,7 +289,7 @@ hasnt P5 "dev cards not auto-created by compose init" "$cc" "03_dev_cards"
 chk P6 "DB port not published to the host" 0 "$(docker ps --format '{{.Ports}}' --filter name=ncp3106_2026_dinocencio-db | grep -c '0.0.0.0')"
 
 echo "=== Q. Migrations (fresh / existing / repeated / interrupted)"
-mig(){ docker run --rm --network $NET -v "$ROOT:/var/www/html" -w /var/www/html -e DB_HOST=db -e DB_NAME=$1 -e DB_USER=root -e DB_PASS="$(dbpass)" $IMG php tools/migrate.php ${2:-} 2>&1; }
+mig(){ docker run --rm --network $NET -v "$ROOT:/var/www/html" -w /var/www/html -e DB_HOST=db -e DB_NAME=$1 -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production $IMG php tools/migrate.php ${2:-} 2>&1; }
 for d in segbin_p1_m_fresh segbin_p1_m_int segbin_p1_m_exist; do sqlx "" "DROP DATABASE IF EXISTS $d; CREATE DATABASE $d CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"; done
 o=$(mig segbin_p1_m_fresh); has Q1 "fresh DB: base tables + 001 applied" "$o" "001 applied"
 o=$(mig segbin_p1_m_fresh); has Q2 "repeat run is a no-op" "$o" "001 already applied"
@@ -305,7 +311,7 @@ chk R2 "live site: .git blocked" 403 "$(code $LIVE/.git/HEAD)"
 chk R3 "live site: SQL dump blocked" 403 "$(code $LIVE/segbin_update.sql)"
 chk R4 "live site: card list gone" 1 "$(jpost $LIVE/auth.php $JD/p1_live.jar '{"action":"cards"}' | grep -c 'Unknown request')"
 chk R5 "live DB rows untouched by tests (1 user, 0 deposits, 0 redeems)" "1 0 0" "$(sqlx segbin_db "SELECT CONCAT((SELECT COUNT(*) FROM users),' ',(SELECT COUNT(*) FROM deposits),' ',(SELECT COUNT(*) FROM redeems))")"
-chk R6 "live: migration 001 applied" applied "$(sqlx segbin_db "SELECT status FROM schema_migrations WHERE version='001'")"
+chk R6 "live: migrations 001 and 002 applied" "applied applied" "$(sqlx segbin_db "SELECT GROUP_CONCAT(status ORDER BY version SEPARATOR ' ') FROM schema_migrations WHERE version IN ('001','002')")"
 
 echo "=== S. Integration with teammate work (IanZarceno UI redesign, origin/WebApp 2e88261)"
 home=$(curl -s $PROD/index.html)
@@ -315,8 +321,8 @@ chk S3 "teammate app.js served and contains the sorting game + mascot" 2 "$(curl
 chk S4 "teammate app.css served" 200 "$(code $PROD/app.css)"
 chk S5 "teammate files byte-identical to origin/WebApp (app.css, app.js, index.html)" "" "$(git diff origin/WebApp -- app.css app.js index.html)"
 pg=$(curl -s -b $JD/p1_adm.jar $PROD/admin.php)
-has S6 "portal shell loads portal.css (previous shell styles)" "$pg" 'portal.css?v=1'
-has S7 "portal shell loads portal.js (view switching, 20s refresh)" "$pg" 'portal.js?v=1'
+has S6 "portal shell loads portal.css (previous shell styles)" "$pg" 'portal.css?v=2'
+has S7 "portal shell loads portal.js (view switching, 20s refresh)" "$pg" 'portal.js?v=2'
 chk S8 "portal.css and portal.js are served" "200 200" "$(code $PROD/portal.css) $(code $PROD/portal.js)"
 chk S9 "portal.js still has initial view, hash links and admin auto-refresh" 3 "$(curl -s $PROD/portal.js | grep -o -E "hashchange|dataset.refresh|viewchange" | sort -u | wc -l)"
 chk S10 "portal.css defines the shell classes the portal pages need (.side .tile .tbl .pill .toast .stage)" 6 "$(curl -s $PROD/portal.css | grep -o -E '^[[:space:]]*\.(side|tile|tbl|pill|toast|stage)\b' | tr -d ' \t' | sort -u | wc -l)"

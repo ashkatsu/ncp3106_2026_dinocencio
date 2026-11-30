@@ -2,14 +2,18 @@
 require __DIR__ . '/config.php';
 require __DIR__ . '/layout.php';
 require_admin();
+redeem_expire_due(50);   /* overdue requests are expired and refunded even if the scheduled job is not set up */
 
 /* READ: numbers on top */
 $one = fn($sql) => (int)$pdo->query($sql)->fetchColumn();
 $nUsers = $one("SELECT COUNT(*) FROM users WHERE role = 'student'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
 $nCards = $one("SELECT COUNT(*) FROM cards WHERE role = 'student'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
 $nAcc   = $one("SELECT COUNT(*) FROM deposits WHERE status = 'accepted'" . sim_filter('user_id'));
-$nPend  = $one("SELECT COUNT(*) FROM redeems WHERE status = 'pending'");
+$nPend  = $one("SELECT COUNT(*) FROM redeems WHERE status = 'pending'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
+$nAppr  = $one("SELECT COUNT(*) FROM redeems WHERE status = 'approved'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
 $nOpen  = $one("SELECT COUNT(*) FROM alerts WHERE status = 'open'");
+/* approved before Phase 2, no expiry: an administrator must decide (handed out -> Mark claimed; not handed out -> refund) */
+$nLegacy = $one("SELECT COUNT(*) FROM redeems WHERE legacy = 1 AND status = 'approved' AND expires_at IS NULL" . (dev_mode() ? '' : ' AND is_simulated = 0'));
 
 /* READ: progress of every student, best first (ranked by points earned in total) */
 $prog = rows($pdo, "SELECT u.id, u.full_name, u.rfid, u.points, u.status,
@@ -21,14 +25,17 @@ $prog = rows($pdo, "SELECT u.id, u.full_name, u.rfid, u.points, u.status,
   COALESCE(SUM(d.status = 'accepted' AND d.actual = 'rec'), 0) rec,
   COALESCE(SUM(d.points), 0) earned,
   MAX(d.created_at) last_at,
-  (SELECT COUNT(*) FROM redeems r WHERE r.user_id = u.id AND r.status = 'approved') claimed
+  (SELECT COUNT(*) FROM redeems r WHERE r.user_id = u.id AND r.status = 'claimed') claimed
   FROM users u LEFT JOIN deposits d ON d.user_id = u.id
   WHERE u.role = 'student'" . (dev_mode() ? '' : ' AND u.is_simulated = 0') . "
   GROUP BY u.id, u.full_name, u.rfid, u.points, u.status
   ORDER BY earned DESC, u.full_name");
 
 $alerts  = rows($pdo, 'SELECT * FROM alerts ORDER BY id DESC LIMIT 100');
-$redeems = rows($pdo, "SELECT r.*, u.full_name FROM redeems r JOIN users u ON u.id = r.user_id WHERE 1" . (dev_mode() ? '' : ' AND u.is_simulated = 0') . " ORDER BY (r.status = 'pending') DESC, r.id DESC LIMIT 100");
+$fr = $_GET['rs'] ?? 'open';
+$rsql = ['open' => " AND r.status IN ('pending','approved')", 'all' => '', 'legacy' => " AND r.legacy = 1 AND r.status = 'approved' AND r.expires_at IS NULL"][$fr] ?? (isset(REDEEM_STATES[$fr]) ? ' AND r.status = ' . $pdo->quote($fr) : '');
+$redeems = rows($pdo, "SELECT r.*, u.full_name, (r.expires_at IS NOT NULL AND r.expires_at <= NOW()) due FROM redeems r LEFT JOIN users u ON u.id = r.user_id WHERE 1" . (dev_mode() ? '' : ' AND r.is_simulated = 0') . $rsql . "
+  ORDER BY FIELD(r.status, 'pending', 'approved') = 0, FIELD(r.status, 'pending', 'approved'), r.id DESC LIMIT 200");
 $students = rows($pdo, "SELECT id, full_name FROM users WHERE role = 'student'" . (dev_mode() ? '' : ' AND is_simulated = 0') . " ORDER BY full_name");
 
 /* READ: monitor deposits (filters come from the URL) */
@@ -41,7 +48,7 @@ if (in_array($fs, ['accepted', 'wrong', 'blocked'], true)) { $sql .= ' AND d.sta
 $deps = rows($pdo, $sql . ' ORDER BY d.id DESC LIMIT 200', $p);
 
 $week = week_series($pdo, null);
-$pendList = array_values(array_filter($redeems, fn($r) => $r['status'] === 'pending'));
+$pendList = rows($pdo, "SELECT r.*, u.full_name FROM redeems r JOIN users u ON u.id = r.user_id WHERE r.status = 'pending'" . (dev_mode() ? '' : ' AND r.is_simulated = 0') . ' ORDER BY r.id LIMIT 4');
 
 shell_open([
   'title' => 'Admin dashboard', 'user' => $_SESSION['name'] ?? 'Admin', 'role' => 'admin', 'refresh' => 20,
@@ -49,8 +56,11 @@ shell_open([
     ['overview', 'Overview', 'home'],
     ['students', 'Students progress', 'chart'],
     ['alerts', 'Bins and alerts', 'bell', $nOpen],
-    ['redeems', 'Reward requests', 'gift', $nPend],
+    ['redeems', 'Reward requests', 'gift', $nPend + $nAppr],
     ['monitor', 'Monitor deposits', 'list'],
+    ['link', 'Rewards and stock', 'gift', 'rewards.php'],
+    ['link', 'Points and penalties', 'trophy', 'points.php'],
+    ['link', 'Audit history', 'book', 'audit.php'],
     ['link', 'Manage users', 'users', 'index.php'],
     ['link', 'Cards and codes', 'user', 'codes.php'],
     ...(dev_mode() ? [['link', 'Bin simulator', 'bin', 'bin.php']] : []),
@@ -63,14 +73,28 @@ shell_open([
 $redeemTable = function ($list, $withUser = true) {
   ob_start(); ?>
   <div class="scroll"><table class="tbl">
-    <thead><tr><?= $withUser ? '<th>User</th>' : '' ?><th>Reward</th><th>Points</th><th>Requested</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Reference</th><?= $withUser ? '<th>User</th>' : '' ?><th>Reward</th><th>Points</th><th>Requested</th><th>Status</th><th>Expires</th><th></th></tr></thead>
     <tbody>
-    <?php foreach ($list as $r): ?>
+    <?php foreach ($list as $r): $legacyOpen = (int)$r['legacy'] && $r['status'] === 'approved' && $r['expires_at'] === null; ?>
       <tr>
-        <?= $withUser ? '<td>' . h($r['full_name']) . '</td>' : '' ?><td><?= h($r['reward']) ?></td><td><?= (int)$r['cost'] ?></td><td><?= h(fmt_time($r['created_at'])) ?></td><td><?= red_pill($r['status']) ?></td>
-        <td><?php if ($r['status'] === 'pending'): ?>
+        <td><b><?= h($r['reference']) ?></b><?= $legacyOpen ? '<br>' . pill('Legacy approval: decide manually', 'bad') . '<br><small>approved ' . h(fmt_time($r['approved_at'] ?: $r['decided_at'])) . ' under the old system, which recorded no hand-out. It may already have been given out.</small>' : ((int)$r['legacy'] ? '<br><small>before Phase 2</small>' : '') ?><?= (int)$r['is_simulated'] ? '<br><small>simulated</small>' : '' ?></td>
+        <?= $withUser ? '<td>' . h($r['full_name'] ?? 'deleted account') . '</td>' : '' ?><td><?= h($r['reward']) ?></td><td><?= (int)$r['cost'] ?></td><td><?= h(fmt_time($r['created_at'])) ?></td>
+        <td><?= red_pill($r['status']) ?><?= $r['close_reason'] !== '' ? '<br><small>' . h($r['close_reason']) . '</small>' : '' ?><?= $r['claimed_at'] ? '<br><small>claimed ' . h(fmt_time($r['claimed_at'])) . '</small>' : '' ?></td>
+        <td><?= in_array($r['status'], ['pending', 'approved'], true) ? ($r['expires_at'] ? h(fmt_time($r['expires_at'])) . ((int)$r['due'] ? ' ' . pill('overdue', 'bad') : '') : '<small>no automatic expiry: review</small>') : '' ?></td>
+        <td><?php if ($r['status'] === 'pending' && !(int)$r['due']): ?>
           <?= post_btn('admin_action.php', ['act' => 'approve', 'id' => $r['id']], 'Approve') ?>
-          <?= post_btn('admin_action.php', ['act' => 'decline', 'id' => $r['id']], 'Decline', 'btn sm ghost danger') ?>
+          <form method="post" action="admin_action.php" class="inline"><input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><input type="hidden" name="act" value="reject"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+            <input class="inp sm" name="reason" maxlength="200" placeholder="reason (optional)"><button class="btn sm ghost danger" type="submit">Reject</button></form>
+        <?php elseif ($r['status'] === 'approved' && !(int)$r['due']): ?>
+          <?= post_btn('admin_action.php', ['act' => 'claim', 'id' => $r['id']], 'Mark claimed', 'btn sm', 'Confirm that ' . ($r['full_name'] ?? 'the student') . ' physically received ' . $r['reward'] . ' (' . $r['reference'] . ')?') ?>
+          <?php if (!$legacyOpen): ?><?= post_btn('admin_action.php', ['act' => 'cancel', 'id' => $r['id'], 'reason' => 'cancelled by an administrator'], 'Cancel and refund', 'btn sm ghost danger', 'Cancel ' . $r['reference'] . ' and give the points back?') ?>
+          <?php else: ?><form method="post" action="admin_action.php" class="inline" onsubmit="return confirm('Refund <?= (int)$r['cost'] ?> points for <?= h($r['reference']) ?>? Only if the reward was NOT handed out.')">
+            <input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><input type="hidden" name="act" value="expire"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+            <input class="inp sm" name="reason" maxlength="200" minlength="5" required placeholder="how was it checked? (required)">
+            <label class="hint"><input type="checkbox" name="legacy_not_handed_out" value="1" required> I confirmed it was NOT handed out</label>
+            <button class="btn sm ghost danger" type="submit">Close and refund</button></form><?php endif; ?>
+        <?php elseif ((int)$r['due'] && in_array($r['status'], ['pending', 'approved'], true)): ?>
+          <?= post_btn('admin_action.php', ['act' => 'expire', 'id' => $r['id']], 'Expire now', 'btn sm ghost') ?>
         <?php endif; ?></td>
       </tr>
     <?php endforeach; ?>
@@ -172,9 +196,21 @@ $redeemTable = function ($list, $withUser = true) {
 </section>
 
 <!-- REDEEMS -->
-<section class="view v-full" id="v-redeems" data-title="Reward requests" data-sub="Approve when the user can claim the reward. Declining returns the points.">
-  <div class="card"><h3>Requests <small><?= $nPend ?> pending</small></h3>
-    <?= $redeems ? $redeemTable($redeems) : '<p class="empty">No redeem requests.</p>' ?>
+<section class="view v-full" id="v-redeems" data-title="Reward requests" data-sub="Pending: approve or reject. Approved: mark claimed when the student receives the item. Rejected, cancelled and expired requests return the points once.">
+  <?php if ($nLegacy): ?><div class="card"><h3>Legacy approvals need a decision <small><?= pill($nLegacy . ' to resolve', 'bad') ?></small></h3><div class="body">
+    <p>These requests were approved before Phase 2. The old system took the points but recorded no hand-out, so the reward <b>may already have been given out</b>. They never expire on their own and are never refunded automatically.</p>
+    <p><b>Handed out</b> (or you cannot rule it out): <i>Mark claimed</i>. <b>Not handed out</b> (checked with the booth record or the student): tick the confirmation, write how you checked, then <i>Close and refund</i>. Both are audited.</p>
+    <p><a class="btn sm" href="admin.php?rs=legacy#redeems">Show only legacy approvals</a></p></div></div><?php endif; ?>
+  <div class="card"><h3>Requests <small><?= $nPend ?> pending, <?= $nAppr ?> waiting to be claimed<?= $nLegacy ? ', ' . $nLegacy . ' legacy approval(s) to resolve' : '' ?></small></h3>
+    <form class="toolbar" method="get" action="admin.php#redeems">
+      <select class="sel" name="rs" onchange="this.form.submit()" aria-label="Filter by status">
+        <?php foreach (['open' => 'Open (pending and approved)', 'legacy' => 'Legacy approvals (need a decision)', 'all' => 'All'] + array_map(fn($x) => $x[0], array_diff_key(REDEEM_STATES, ['declined' => 1])) as $k => $v): ?>
+        <option value="<?= h($k) ?>" <?= $fr === $k ? 'selected' : '' ?>><?= h($v) ?></option><?php endforeach; ?>
+      </select>
+      <?= post_btn('admin_action.php', ['act' => 'expire_due'], 'Process expired requests now', 'btn sm ghost') ?>
+      <span class="hint">Pending requests expire after <?= (int)setting_int('redeem_pending_days') ?> days; approved ones <?= (int)setting_int('redeem_claim_days') ?> days after approval.</span>
+    </form>
+    <?= $redeems ? $redeemTable($redeems) : '<p class="empty">No requests match.</p>' ?>
   </div>
 </section>
 

@@ -40,7 +40,7 @@ function shell_open($o) {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/png" href="assets/favicon.png">
-<link rel="stylesheet" href="portal.css?v=1">
+<link rel="stylesheet" href="portal.css?v=2">
 </head>
 <body<?= !empty($o['refresh']) ? ' data-refresh="' . (int)$o['refresh'] . '"' : '' ?>>
 <?php if (dev_mode()): ?><div role="status" style="background:#f6e7b4;color:#5b4300;text-align:center;font:600 13px/1 sans-serif;padding:8px">DEVELOPMENT MODE: the bin simulator is on and simulated accounts are included in totals. Set APP_ENV=production on the real bin.</div><?php endif; ?>
@@ -63,7 +63,7 @@ function shell_open($o) {
     <?php endif; endforeach; ?>
     <div class="grow"></div>
     <div class="me"><span class="av"><?= h(initials($name)) ?></span><div><b><?= h($name) ?></b><small><?= ($o['role'] ?? '') === 'admin' ? 'Administrator' : 'Student' ?></small></div></div>
-    <a class="out" href="logout.php"><?= icon('out') ?>Log out</a>
+    <form method="post" action="logout.php" style="display:contents"><input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><button class="out" type="submit"><?= icon('out') ?>Log out</button></form>
   </aside>
   <div class="main">
     <header class="top">
@@ -79,7 +79,7 @@ function shell_close($scripts = []) {
     </div>
   </div>
 </div>
-<script src="portal.js?v=1"></script>
+<script src="portal.js?v=2"></script>
 <?php foreach ($scripts as $s): ?><?= $s ?>
 <?php endforeach; ?>
 </body></html>

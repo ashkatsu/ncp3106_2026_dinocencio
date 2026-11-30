@@ -72,6 +72,10 @@ Fill in these lines (get the values from the person who owns the Roboflow projec
 | `ROBOFLOW_MODEL_ID` | e.g. `project/3` (only in `model` mode) |
 
 Leave everything else at its default. Save and close Notepad.
+
+**Development PC only** (a PC that needs the bin simulator): also add the line `APP_ENV=development`. Without it the site runs
+in **production** mode (the default), where the simulator, simulated cards and simulated devices are switched off. Never set
+`development` on the PC that serves the real bin.
 To use a retrained model or a different workflow later, **edit only `.env`**, no code changes.
 
 ## 4. Start the website and database
@@ -88,7 +92,28 @@ The first time this downloads about 1 GB and takes a few minutes. Then check:
 docker compose ps
 ```
 
-You should see `web` as **Up** and `db` as **Up (healthy)**. Open **http://localhost:8080** in Chrome.
+You should see `web` and `scheduler` as **Up** and `db` as **Up (healthy)**. Open **http://localhost:8080** in Chrome.
+`scheduler` runs the background jobs (expiry of overdue reward requests, and timeouts of bin sessions) every 15 seconds. It has
+no web page and no open port; `docker compose logs scheduler` shows what it did.
+
+### 4b. Dedicated database account (do this once per PC)
+The website should not connect to the database as `root`. On a PC that already runs the stack:
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\backup.ps1                  # 1. backup (outside the project)
+docker compose exec -T web php tools/create_app_db_user.php                # 2. creates segbin_app, prints its password ONCE
+notepad .env                                                               # 3. add the two lines below, save
+#    DB_APP_USER=segbin_app
+#    DB_APP_PASSWORD=<the printed password>
+docker compose up -d                                                       # 4. recreates web + scheduler (data is kept)
+docker compose exec web sh -c 'echo $DB_USER'                              # 5. must print segbin_app
+docker compose exec web php tools/reconcile.php                            # 6. must end with RESULT: consistent
+```
+Then log in once in the browser. From now on **migrations need the administrative account**: use
+`powershell -ExecutionPolicy Bypass -File tools\migrate.ps1` (section 7a), never put the root password into `.env`.
+The `segbin_app` account can read and change rows of the SegBin database only; it cannot create, alter or drop tables or
+triggers, read other databases or manage accounts. The MariaDB root password is not changed by any of this.
+Undo: delete the two lines from `.env`, then `docker compose up -d`. A new password: `create_app_db_user.php --rotate`.
+Lost the password? Run `--rotate` and replace the line in `.env`.
 
 Stop it (your data is kept): `docker compose down`
 Start it again later: `docker compose up -d`
@@ -144,9 +169,11 @@ The first detection also downloads the AI model from Roboflow, so the computer n
 ### 7a. Apply the database migrations (once per database, after every update)
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\backup.ps1      # backup first (written outside the project)
-docker compose exec web php tools/migrate.php                  # safe to repeat
-docker compose exec web php tools/migrate.php --status
+powershell -ExecutionPolicy Bypass -File tools\migrate.ps1     # safe to repeat; uses the administrative account (section 4b)
+powershell -ExecutionPolicy Bypass -File tools\migrate.ps1 --status
 ```
+(Before section 4b is done, `docker compose exec web php tools/migrate.php` works as well.) While a migration runs, the site
+shows a maintenance page; if one is interrupted, run the command again.
 
 ### 7b. Create the first administrator
 ```powershell
@@ -167,7 +194,7 @@ The simulator and the simulated cards (`9000000001`-`9000000004`) exist only whe
 ```powershell
 docker compose exec web php tools/card.php seed-dev    # creates simulated cards and prints their one-time codes
 ```
-Register those cards on the login page with the printed codes. Then, as admin, open **Bin simulator**. It works only for administrators and only for simulated accounts, so it can never change a real student's points. Remove simulated data with `docker compose exec web php tools/card.php remove-dev`.
+Register those cards on the login page with the printed codes. Then, as admin, open **Bin simulator**. It works only for administrators and only for simulated accounts, so it can never change a real student's points. Optional sample rewards for simulated accounts: `docker compose exec web php tools/seed_dev_rewards.php`. Simulated accounts are kept for development; in production they cannot log in and are excluded from all totals (see `docs/PHASE2_POINTS.md`).
 
 ### 7e. The ESP32 / hardware endpoints
 They are intentionally **disabled** (they answer HTTP 503) until the authenticated disposal-session backend is built. Nothing else on the site depends on them.

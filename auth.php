@@ -78,10 +78,12 @@ if ($action === 'login') {
   $pwOk = password_verify($pw, $hash);
   if (!$u || !$pwOk) { throttle_hit($pdo, $idBucket); throttle_hit($pdo, 'login:ip:' . $ip); out(false, 'Wrong RFID/email or password.'); }
   if ($u['status'] !== 'active') out(false, 'This account is disabled. Please contact your administrator.');
+  /* simulated (test) accounts are kept for development, but can never log in to a production system */
+  if ((int)$u['is_simulated'] && !dev_mode()) out(false, 'This is a simulated test account. It can only be used in development mode.');
 
   throttle_clear($pdo, $idBucket);
-  session_regenerate_id(true);
-  $_SESSION['uid'] = $u['id']; $_SESSION['role'] = $u['role']; $_SESSION['name'] = $u['full_name'];
+  $t = time();
+  session_reset_login(['uid' => $u['id'], 'role' => $u['role'], 'name' => $u['full_name'], 'born' => $t, 'seen' => $t, 'rotated' => $t]);
 
   if ($u['role'] === 'admin') out(true, 'Logged in. Opening the admin dashboard...', ['redirect' => 'admin.php']);
   out(true, 'Logged in. You have ' . $u['points'] . ' EcoPoints.', ['redirect' => 'user.php']);

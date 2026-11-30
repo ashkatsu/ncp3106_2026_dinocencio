@@ -45,9 +45,9 @@ shell_open([
       <p class="feedback" id="binFb" role="status">Tap an ID to begin.</p>
       <div class="sim-step"><label>3. Choose the compartment</label></div>
       <div class="bins" id="binBtns">
-        <button class="bin" data-type="bio"><svg><use href="#bin"/></svg>Biodegradable<em>+5 points</em></button>
-        <button class="bin" data-type="non"><svg><use href="#bin"/></svg>Non-biodegradable<em>+3 points</em></button>
-        <button class="bin" data-type="rec"><svg><use href="#bin"/></svg>Recyclable<em>+10 points</em></button>
+        <button class="bin" data-type="bio"><svg><use href="#bin"/></svg>Biodegradable<em>+<?= cat_points('bio') ?> points</em></button>
+        <button class="bin" data-type="non"><svg><use href="#bin"/></svg>Non-biodegradable<em>+<?= cat_points('non') ?> points</em></button>
+        <button class="bin" data-type="rec"><svg><use href="#bin"/></svg>Recyclable<em>+<?= cat_points('rec') ?> points</em></button>
       </div>
     </div>
   </div>

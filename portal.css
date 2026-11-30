@@ -360,3 +360,16 @@ form.inline + form.inline { margin-left: 6px; }
 .cam-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .srv-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 .cam-side { grid-template-rows: auto minmax(0, 1fr); }
+
+/* ---------- Phase 2 additions (forms on the points / rewards / audit pages; logout is a POST form) ---------- */
+.side button.out { border: 0; width: 100%; cursor: pointer; font: inherit; font-weight: 700; font-size: 14.5px; }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: end; }
+.fld { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 700; color: var(--soft); }
+.fld input, .fld select, .fld textarea, .inp { padding: 9px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-size: 14.5px; font-weight: 400; color: var(--ink); width: 100%; }
+.fld.wide { grid-column: 1 / -1; }
+.fld.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 600; }
+.fld.check input { width: auto; }
+.inp.sm { padding: 5px 10px; width: auto; max-width: 160px; font-size: 13.5px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.pos { color: #2b5014; font-weight: 700; } .neg { color: #8a2b19; font-weight: 700; }
+.recon-ok { color: #2b5014; font-weight: 700; } .recon-bad { color: #8a2b19; font-weight: 700; }

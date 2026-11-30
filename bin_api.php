@@ -71,23 +71,30 @@ if ($action === 'deposit') {
   if (!$actual || !isset(CATS[$chosen])) fail('unknown', 'Item or compartment not recognised.');
 
   $uid = (int)$user['id'];
-  $status = ''; $pts = 0;
-  if (bin_full($pdo, $actual)) $status = 'blocked';
-  elseif ($chosen !== $actual) $status = 'wrong';
-  else { $status = 'accepted'; $pts = CATS[$actual]['points']; }
+  $status = bin_full($pdo, $actual) ? 'blocked' : ($chosen !== $actual ? 'wrong' : 'accepted');
 
-  $pdo->beginTransaction();
-  if ($pts) $pdo->prepare('UPDATE users SET points = points + ? WHERE id = ? AND is_simulated = 1')->execute([$pts, $uid]);
-  $pdo->prepare('INSERT INTO deposits (user_id, item, chosen, actual, status, points) VALUES (?,?,?,?,?,?)')->execute([$uid, $item, $chosen, $actual, $status, $pts]);
-  $balance = (int)$pdo->query('SELECT points FROM users WHERE id = ' . $uid)->fetchColumn();
-  $pdo->commit();
+  /* The deposit row and its earning are one transaction. Points come from the settings table (server side) and are booked in the
+     points ledger by ledger_earn(), which accepts SIMULATED accounts only until Phase 3 (verified disposals). */
+  try {
+    [$pts, $balance] = tx(function ($pdo) use ($uid, $item, $chosen, $actual, $status) {
+      $u = lock_user($pdo, $uid);
+      $pdo->prepare('INSERT INTO deposits (user_id, item, chosen, actual, status, points) VALUES (?,?,?,?,?,0)')->execute([$uid, $item, $chosen, $actual, $status]);
+      $dep = (int)$pdo->lastInsertId();
+      $pts = 0;
+      if ($status === 'accepted') {
+        [$lid, $pts] = ledger_earn($pdo, $u, $actual, $dep);
+        if ($lid) $pdo->prepare('UPDATE deposits SET points = ?, ledger_id = ? WHERE id = ?')->execute([$pts, $lid, $dep]);
+      }
+      return [$pts, (int)$u['points']];
+    });
+  } catch (LedgerError $e) { fail('unknown', $e->getMessage()); }
 
   if ($status === 'blocked') out(['ok' => false, 'status' => 'blocked', 'led' => null, 'buzzer' => true, 'balance' => $balance,
     'message' => CATS[$actual]['name'] . ' bin is full. Do not deposit. Please wait for the admin to empty it.']);
   if ($status === 'wrong') out(['ok' => false, 'status' => 'wrong', 'led' => null, 'buzzer' => false, 'balance' => $balance,
     'message' => 'Not quite. ' . $item . ' goes in ' . CATS[$actual]['name'] . '. No points.']);
   out(['ok' => true, 'status' => 'accepted', 'led' => CATS[$actual]['color'], 'led_name' => CATS[$actual]['led'], 'buzzer' => false,
-    'points' => $pts, 'balance' => $balance, 'message' => $why . ' +' . $pts . ' points.']);
+    'points' => $pts, 'balance' => $balance, 'message' => $why . ' +' . $pts . ' points.' . ($pts < cat_points($actual) ? ' (Daily earning limit reached.)' : '')]);
 }
 
 fail('unknown', 'Unknown request.');

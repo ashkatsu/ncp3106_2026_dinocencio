@@ -68,7 +68,11 @@ if ($cmd === 'remove') {
 }
 
 if ($cmd === 'remove-dev') {
-  /* deletes ONLY simulated cards, accounts registered with them, and those accounts' deposits/alerts/redeems */
+  /* deletes ONLY simulated cards, accounts registered with them, and those accounts' deposits/alerts/redeems.
+     Since Phase 2 the points ledger is append-only: once a simulated account has ledger rows it is KEPT (it can never log in or
+     affect anything in production anyway). This command then refuses instead of leaving orphaned ledger rows. */
+  $ledgered = (int)$pdo->query('SELECT COUNT(*) FROM points_ledger WHERE is_simulated = 1')->fetchColumn();
+  if ($ledgered) { say("Refused: simulated accounts have $ledgered points-ledger row(s), which are append-only history. They are kept; in production they cannot log in and are excluded from all totals."); exit(1); }
   $ids = array_column(rows($pdo, 'SELECT id FROM users WHERE is_simulated = 1'), 'id');
   $pdo->beginTransaction();
   foreach ($ids as $id) foreach (['deposits', 'alerts', 'redeems'] as $t) $pdo->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$id]);

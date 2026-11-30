@@ -8,34 +8,24 @@ $uid = (int)$_SESSION['uid'];
 $act = $_POST['act'] ?? '';
 $back = 'user.php';
 
-/* READ the logged-in account (it may have been deleted or disabled by the admin) */
+/* READ the logged-in account (it may have been deactivated by the admin) */
 $me = rows($pdo, 'SELECT * FROM users WHERE id = ?', [$uid])[0] ?? null;
 if (!$me || $me['status'] !== 'active') { session_destroy(); header('Location: login.html'); exit; }
 
 switch ($act) {
 
-  /* UPDATE: redeem a reward. Points are held until the admin decides. */
+  /* Request a reward: points and one unit of stock are RESERVED in one transaction (lib/rewards.php). The reward id is the only
+     thing taken from the browser; the price and stock come from the database. 'rk' makes a repeated submission harmless. */
   case 'redeem':
-    $key = $_POST['reward'] ?? '';
-    if (!isset(REWARDS[$key])) go($back, 'Reward not found.', false);
-    $rw = REWARDS[$key];
-    $pdo->beginTransaction();
-    $take = $pdo->prepare('UPDATE users SET points = points - ? WHERE id = ? AND points >= ?');
-    $take->execute([$rw['cost'], $uid, $rw['cost']]);
-    if (!$take->rowCount()) { $pdo->rollBack(); go($back, 'You do not have enough points yet.', false); }
-    $pdo->prepare('INSERT INTO redeems (user_id, reward_id, reward, cost) VALUES (?,?,?,?)')->execute([$uid, $key, $rw['name'], $rw['cost']]);
-    $pdo->commit();
-    go($back, 'Requested ' . $rw['name'] . '. ' . $rw['cost'] . ' points are on hold until the admin decides.');
+    try { $r = redeem_request($uid, (string)($_POST['reward'] ?? ''), $_POST['rk'] ?? ''); }
+    catch (LedgerError $e) { go($back . '#rewards', $e->getMessage(), false); }
+    go($back . '#rewards', 'Requested ' . $r['name'] . ' (reference ' . $r['reference'] . '). ' . $r['cost'] . ' points are reserved until the admin decides.');
 
-  /* DELETE: cancel a pending redeem request and get the points back */
+  /* Cancel your own PENDING request: the points (and the reserved item) go back exactly once. The request is kept as history. */
   case 'cancel_redeem':
-    $pdo->beginTransaction();
-    $r = rows($pdo, "SELECT * FROM redeems WHERE id = ? AND user_id = ? AND status = 'pending' FOR UPDATE", [(int)($_POST['id'] ?? 0), $uid])[0] ?? null;
-    if (!$r) { $pdo->rollBack(); go($back, 'Only pending requests can be cancelled.', false); }
-    $pdo->prepare('UPDATE users SET points = points + ? WHERE id = ?')->execute([$r['cost'], $uid]);
-    $pdo->prepare('DELETE FROM redeems WHERE id = ?')->execute([$r['id']]);
-    $pdo->commit();
-    go($back, 'Request cancelled. ' . $r['cost'] . ' points returned.');
+    try { $r = redeem_move((int)($_POST['id'] ?? 0), 'cancel', ['actor' => actor(), 'reason' => 'cancelled by the student']); }
+    catch (LedgerError $e) { go($back . '#rewards', $e->getMessage(), false); }
+    go($back . '#rewards', 'Request ' . $r['reference'] . ' cancelled. ' . $r['cost'] . ' points returned.');
 
   /* UPDATE: tell the admin a bin is full */
   case 'send_alert':
@@ -45,17 +35,17 @@ switch ($act) {
     $pdo->prepare('INSERT INTO alerts (user_id, user_name, bin) VALUES (?,?,?)')->execute([$uid, $me['full_name'], $bin]);
     go($back, 'Admin alerted: ' . CATS[$bin]['name'] . ' bin is full.');
 
-  /* DELETE: cancel your own alert while it is still open */
+  /* cancel your own alert while it is still open (kept as a record with status 'cancelled') */
   case 'cancel_alert':
-    $del = $pdo->prepare("DELETE FROM alerts WHERE id = ? AND user_id = ? AND status = 'open'");
-    $del->execute([(int)($_POST['id'] ?? 0), $uid]);
-    if (!$del->rowCount()) go($back, 'That alert was already emptied or does not exist.', false);
+    $up = $pdo->prepare("UPDATE alerts SET status = 'cancelled', cancelled_at = NOW() WHERE id = ? AND user_id = ? AND status = 'open'");
+    $up->execute([(int)($_POST['id'] ?? 0), $uid]);
+    if (!$up->rowCount()) go($back, 'That alert was already emptied or does not exist.', false);
     go($back, 'Alert cancelled. The bin is no longer marked full.');
 
-  /* DELETE: delete your own account (deposits and redeems go with it) */
+  /* Deactivate your own account. Nothing is deleted: deposits, requests, reports and points history are kept. */
   case 'delete_account':
-    audit('account_self_deleted', 'user', $uid, ['role' => $me['role'], 'points_at_deletion' => (int)$me['points']]);
-    $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
+    user_deactivate($uid, 'closed by the student', true);
+    $_SESSION = [];
     session_destroy();
     header('Location: index.html');
     exit;

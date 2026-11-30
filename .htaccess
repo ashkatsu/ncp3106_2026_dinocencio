@@ -16,8 +16,10 @@ Options -Indexes
   Require all denied
 </FilesMatch>
 
-# internal folders (also protected by their own .htaccess) and the repository itself
-RedirectMatch 403 (?i)(^|/)(\.git|\.vscode|backups|segbin_backups|lib|tools|docs|tests|migrations)(/|$)
+# internal folders (also protected by their own .htaccess) and the repository itself.
+# ncp3106_2026_dinocencio/ is an OLD nested copy of the app (git submodule entry, commit 798ba9b). Its PHP has no Phase 1/2
+# protections and, on XAMPP, would connect to the same database as root: it must never be reachable over HTTP.
+RedirectMatch 403 (?i)(^|/)(\.git|\.vscode|backups|segbin_backups|lib|tools|docs|tests|migrations|ncp3106_2026_dinocencio)(/|$)
 
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
