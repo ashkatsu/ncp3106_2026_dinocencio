@@ -52,6 +52,7 @@ shell_open([
     ['monitor', 'Monitor deposits', 'list'],
     ['link', 'Manage users', 'users', 'index.php'],
     ['link', 'Bin simulator', 'bin', 'bin.php'],
+    ['link', 'Camera', 'camera', 'camera.php'],
     ['link', 'Public home', 'leaf', 'index.html'],
   ],
 ]);

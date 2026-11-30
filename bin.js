@@ -11,7 +11,7 @@
 
   const api = async body => {
     try {
-      const r = await fetch('bin_api.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, ...body }) });
+      const r = await fetch('bin_api.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, source: 'simulator', ...body }) });
       return await r.json();
     } catch {
       return { ok: false, status: 'error', led: null, buzzer: false, message: 'Cannot reach bin_api.php. Make sure Apache and MySQL are running and segbin_update.sql was imported.' };

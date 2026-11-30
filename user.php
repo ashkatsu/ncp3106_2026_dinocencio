@@ -33,6 +33,7 @@ shell_open([
     ['guide', 'Item guide', 'book'],
     ['account', 'Account', 'user'],
     ['link', 'Bin simulator', 'bin', 'bin.php'],
+    ['link', 'Camera', 'camera', 'camera.php'],
     ['link', 'Public home', 'leaf', 'index.html'],
   ],
 ]);

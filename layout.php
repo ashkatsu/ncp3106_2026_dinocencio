@@ -18,6 +18,7 @@ function icon_sprite() {
   . '<symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0"/></symbol>'
   . '<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></symbol>'
   . '<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>'
+  . '<symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2l1.5-2h7L17 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8"/></symbol>'
   . '<symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15M5 19c3-5 6-8 10-10"/></symbol>'
   . '<symbol id="bin" viewBox="0 0 48 48"><path d="M17 5h14l1.5 3H40v4H8V8h7.5L17 5Z"/><path d="M11 15h26l-2 28H13l-2-28Zm6 5v18h3V20h-3Zm11 0v18h3V20h-3Z" fill-rule="evenodd"/></symbol>'
   . '</svg>';

@@ -1,0 +1,78 @@
+# Segbin: web (PHP/Apache) + db (MariaDB). Full instructions: SETUP.md
+#   start:  docker compose up -d --build        stop: docker compose down   (data is kept)
+# Optional AI inference server (pick ONE; the images are large, so they are off by default):
+#   NVIDIA GPU:  docker compose --profile inference-gpu up -d
+#   CPU only:    docker compose --profile inference-cpu up -d
+# Settings can be placed in a ".env" file next to this file (see .env.example). Nothing here is machine-specific.
+services:
+  web:
+    build: .
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    volumes:
+      - .:/var/www/html
+    environment:
+      APP_ENV: ${APP_ENV:-development}   # "production" disables the RFID simulator
+      BIN_KEY: ${BIN_KEY:-segbin-2026}
+      DB_HOST: db
+      DB_NAME: segbin_db
+      DB_USER: root
+      DB_PASS: ${DB_PASSWORD:-segbin-root}
+      # The "inference" profiles below answer to the name "inference" on the internal network.
+      # Running Roboflow separately on the host instead? Put INFERENCE_URL=http://host.docker.internal:9001 in .env.
+      # (Inside a container, "localhost" means the container itself, so it cannot be used here.)
+      ROBOFLOW_SERVER_URL: ${INFERENCE_URL:-http://inference:9001}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:-segbin-root}
+    volumes:
+      - segbin_db_data:/var/lib/mysql
+      # These run once, on the FIRST start with an empty database, in file-name order:
+      - ./segbin_db.sql:/docker-entrypoint-initdb.d/01_segbin_db.sql:ro          # database + users table
+      - ./segbin_update.sql:/docker-entrypoint-initdb.d/02_segbin_update.sql:ro  # cards, deposits, alerts, redeems
+      - ./segbin_dev_cards.sql:/docker-entrypoint-initdb.d/03_dev_cards.sql:ro   # SIMULATED cards (not real UIDs)
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  inference-gpu:
+    profiles: ["inference-gpu"]
+    image: roboflow/roboflow-inference-server-gpu:latest
+    networks:
+      default:
+        aliases: [inference]
+    ports:
+      - "9001:9001"
+    volumes:
+      - inference_cache:/tmp/cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  inference-cpu:
+    profiles: ["inference-cpu"]
+    image: roboflow/roboflow-inference-server-cpu:latest
+    networks:
+      default:
+        aliases: [inference]
+    ports:
+      - "9001:9001"
+    volumes:
+      - inference_cache:/tmp/cache
+
+volumes:
+  segbin_db_data:
+  inference_cache:

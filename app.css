@@ -340,3 +340,23 @@ form.inline + form.inline { margin-left: 6px; }
 .gl .it:hover, .gl .it.on { background: #f1f7ec; }
 .gl .count { color: var(--muted); font-size: 13px; font-weight: 600; }
 @media (max-width: 860px) { .view.v-guide.on { grid-template-columns: 1fr; } .gl .list { max-height: 60vh; } }
+
+/* ---------- camera page ---------- */
+.cam-stage { position: relative; aspect-ratio: 16 / 9; background: #07140d; border: 1px solid #2d5640; border-radius: 16px; overflow: hidden; margin-bottom: 16px; }
+.cam-stage video, .cam-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cam-stage canvas { pointer-events: none; }
+.cam-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center; background: rgba(7, 20, 13, .86); color: #cfe0d2; }
+.cam-msg[hidden] { display: none; }
+.cam-msg b { font-family: var(--display); font-size: 1.15rem; color: #eaf3e6; }
+.cam-msg span { max-width: 46ch; font-size: 14.5px; }
+.cam-msg[data-s="error"] b, .cam-msg[data-s="disconnected"] b { color: #ffb4a6; }
+.cam-msg[data-s="starting"] b::after { content: ""; display: inline-block; width: 14px; height: 14px; margin-left: 10px; border: 2px solid #7fd256; border-top-color: transparent; border-radius: 50%; vertical-align: -2px; animation: camspin .8s linear infinite; }
+@keyframes camspin { to { transform: rotate(360deg); } }
+.cam-state { padding: 4px 12px; font-size: 13px; background: #1b3a29; border-color: #2d5640; color: #eaf3e6; }
+.cam-state .dot { width: 9px; height: 9px; border-radius: 50%; background: #6b7479; }
+.cam-state[data-s="live"] .dot { background: var(--bio-l); animation: livepulse 1.8s infinite; }
+.cam-state[data-s="starting"] .dot { background: var(--gold); }
+.cam-state[data-s="disconnected"] .dot, .cam-state[data-s="error"] .dot { background: #ff7a63; }
+.cam-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.srv-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.cam-side { grid-template-rows: auto minmax(0, 1fr); }

@@ -6,7 +6,8 @@ if (empty($_SESSION['uid'])) { header('Location: login.html'); exit; }
 
 $isAdmin = ($_SESSION['role'] ?? '') === 'admin';
 $dash = $isAdmin ? 'admin.php' : 'user.php';
-$cards = rows($pdo, 'SELECT full_name, rfid, role FROM users ORDER BY role, full_name');
+/* simulated cards only (reserved dev range); real cards are used on the hardware, not here */
+$cards = rows($pdo, 'SELECT full_name, rfid, role FROM users WHERE rfid LIKE ? ORDER BY role, full_name', [DEV_RFID_PREFIX . '%']);
 $items = array_column(ITEMS, 0);
 sort($items);
 $catJs = [];
@@ -17,6 +18,7 @@ shell_open([
   'nav' => [
     ['link', 'Dashboard', 'home', $dash],
     ['sim', 'Bin simulator', 'bin'],
+    ['link', 'Camera', 'camera', 'camera.php'],
     ['link', 'Public home', 'leaf', 'index.html'],
   ],
 ]);
@@ -64,6 +66,6 @@ shell_open([
 </section>
 
 <?php shell_close([
-  '<script>window.BIN = { key: ' . json_encode(BIN_KEY) . ', cats: ' . json_encode($catJs) . ' };</script>',
+  '<script>window.BIN = { key: ' . json_encode(sim_key()) . ', cats: ' . json_encode($catJs) . ' };</script>',
   '<script src="bin.js"></script>',
 ]); ?>

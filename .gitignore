@@ -1,0 +1,15 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local / generated
+*.log
+.DS_Store
+Thumbs.db
+.claude/
+node_modules/
+vendor/
+docker-compose.override.yml

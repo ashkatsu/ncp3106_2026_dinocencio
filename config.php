@@ -2,13 +2,23 @@
 session_start();
 date_default_timezone_set('Asia/Manila');
 
-$pdo = new PDO('mysql:host=localhost;dbname=segbin_db;charset=utf8mb4', 'root', '', [
+$pdo = new PDO('mysql:host=' . (getenv('DB_HOST') ?: 'localhost') . ';dbname=' . (getenv('DB_NAME') ?: 'segbin_db') . ';charset=utf8mb4', getenv('DB_USER') ?: 'root', getenv('DB_PASS') ?: '', [
   PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
   PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
 ]);
 
 /* Shared secret between the bin (ESP32 or the simulator) and bin_api.php. Change it, and use the same value in the ESP32 code. */
-const BIN_KEY = 'segbin-2026';
+define('BIN_KEY', getenv('BIN_KEY') ?: 'segbin-2026');   /* override with BIN_KEY in .env / docker-compose for the real bin */
+
+/* ---------- development RFID simulator (no hardware yet) ----------
+   Simulated cards live in a reserved UID range that real cards must not use. They are NOT real card UIDs.
+   bin_api.php only accepts them from source "simulator" and rejects them from source "hardware", so simulated
+   and hardware deposits never mix. A deposit is simulated when its user's rfid starts with DEV_RFID_PREFIX. */
+const DEV_RFID_PREFIX = '90000000';
+function dev_mode() { return (getenv('APP_ENV') ?: 'development') !== 'production'; }
+function is_dev_rfid($rfid) { return strncmp((string)$rfid, DEV_RFID_PREFIX, strlen(DEV_RFID_PREFIX)) === 0; }
+/* separate key for the browser simulator, so the real BIN_KEY (for the ESP32) is never sent to a web page */
+function sim_key() { return substr(hash_hmac('sha256', 'simulator', BIN_KEY), 0, 32); }
 
 /* Bin categories. led = colour the bin LED shows when the deposit is correct. */
 const CATS = [

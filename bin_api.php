@@ -6,6 +6,8 @@
         The ESP32 can poll this to know which bins are full.
 
    POST bin_api.php  (JSON body, always include "key": BIN_KEY from config.php)
+        The ESP32 sends BIN_KEY and no "source" (or "source":"hardware"). The browser simulator (bin.php) sends
+        "source":"simulator" with sim_key(), and may only use simulated cards. See docs/HARDWARE_INTEGRATION.md.
         {"action":"tap",     "rfid":"2000000001"}
         {"action":"deposit", "rfid":"2000000001", "chosen":"rec", "actual":"rec"}   <- "actual" = category the camera detected
         {"action":"deposit", "rfid":"2000000001", "chosen":"rec", "item":"Plastic bottle"}   <- simulator sends the item name instead
@@ -29,11 +31,16 @@ if (isset($_GET['status'])) {
 }
 
 $d = json_decode(file_get_contents('php://input'), true) ?: [];
-if (!hash_equals(BIN_KEY, (string)($d['key'] ?? ''))) { http_response_code(403); fail('denied', 'Bad bin key.'); }
+/* "source" tells simulated traffic (bin.php) apart from the real ESP32. The ESP32 may omit it. */
+$source = ($d['source'] ?? 'hardware') === 'simulator' ? 'simulator' : 'hardware';
+if ($source === 'simulator' && !dev_mode()) { http_response_code(403); fail('denied', 'The simulator is disabled in production.'); }
+if (!hash_equals($source === 'simulator' ? sim_key() : BIN_KEY, (string)($d['key'] ?? ''))) { http_response_code(403); fail('denied', 'Bad bin key.'); }
 
 $action = $d['action'] ?? '';
 $rfid = trim($d['rfid'] ?? '');
 $user = rows($pdo, 'SELECT * FROM users WHERE rfid = ?', [$rfid])[0] ?? null;
+if ($source === 'hardware' && is_dev_rfid($rfid)) fail('unknown', 'Simulated cards cannot be used on the real bin.');
+if ($source === 'simulator' && $user && !is_dev_rfid($rfid)) fail('unknown', 'The simulator only accepts simulated cards.');
 
 /* the RFID reader read a card */
 function check_user($user) {

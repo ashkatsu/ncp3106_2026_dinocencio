@@ -1,0 +1,4 @@
+# Never serve environment files, which hold the Roboflow API key.
+<FilesMatch "^\.env">
+  Require all denied
+</FilesMatch>
