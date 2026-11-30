@@ -1,0 +1,66 @@
+/* Intro: the SSegBin camera wakes up, scans, the lid opens, a bottle falls in, the lens flashes, website pops up */
+.intro { display: none; }
+.intro-on .intro { display: block; position: fixed; inset: 0; z-index: 500; background: radial-gradient(70% 70% at 50% 55%, #14503a 0, #0b2d21 60%, #071c15 100%); overflow: hidden; color: #fff; font-family: var(--display); animation: introfail 0s 16s forwards; }
+@keyframes introfail { to { visibility: hidden; } }
+.intro-on .app { opacity: 0; }
+.app.pop { animation: appop 1s cubic-bezier(.2, .9, .25, 1) both; }
+@keyframes appop { from { opacity: 0; transform: scale(.9); filter: blur(14px) brightness(1.6); } to { opacity: 1; transform: none; filter: none; } }
+
+.intro .skip { position: absolute; right: 22px; bottom: 22px; z-index: 30; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .25); color: #fff; padding: 9px 18px; border-radius: 99px; font: 700 14px var(--body); cursor: pointer; backdrop-filter: blur(6px); }
+.intro .skip:hover { background: #fff; color: #0b2d21; }
+.intro .cap { position: absolute; left: 0; right: 0; bottom: 8vh; text-align: center; font-size: clamp(1.1rem, 2.2vw, 1.7rem); letter-spacing: .02em; z-index: 10; opacity: 0; text-shadow: 0 2px 20px #000; padding: 0 20px; }
+.intro .cap.show { animation: capin .6s both; }
+@keyframes capin { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+.intro .grid { position: absolute; inset: 0; opacity: 0; background: repeating-linear-gradient(0deg, rgba(127, 255, 176, .07) 0 1px, transparent 1px 38px), repeating-linear-gradient(90deg, rgba(127, 255, 176, .07) 0 1px, transparent 1px 38px); }
+.intro .istage { position: absolute; inset: 0; display: grid; place-items: center; will-change: transform; }
+.intro .logo { height: min(66vh, 560px); margin-top: 9vh; width: auto; overflow: visible; display: block; }
+.intro .logo .lid { transform-box: view-box; transform-origin: 84px 150px; }
+.intro .logo .eyelid { transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(0); }
+.intro .logo .drop { transform-box: fill-box; transform-origin: 50% 50%; transform: translate(190px, -420px) rotate(32deg); opacity: 0; }
+.intro .logo .badge { transform-box: fill-box; transform-origin: 50% 50%; }
+.intro .logo .smile { transform-box: fill-box; transform-origin: 50% 0; }
+.intro .logo .sq { transform-box: view-box; transform-origin: 200px 400px; }
+.intro .logo #lensring { transition: fill .3s; }
+
+/* scan */
+.intro .beam { position: absolute; left: 0; right: 0; top: -160px; height: 160px; z-index: 5; opacity: 0; background: linear-gradient(180deg, transparent, rgba(110, 255, 170, .28)); border-bottom: 3px solid #9dffc4; box-shadow: 0 6px 40px 6px rgba(110, 255, 170, .55); pointer-events: none; }
+.intro .conv { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; }
+.intro .conv i { position: absolute; left: 0; top: 0; width: 120vmin; aspect-ratio: 1; border-radius: 50%; border: 3px solid #3FA9C9; opacity: 0; transform: translate(-50%, -50%); box-shadow: 0 0 30px rgba(63, 169, 201, .6); }
+.intro .lock { position: absolute; left: 0; top: 0; z-index: 7; width: 10px; height: 10px; opacity: 0; pointer-events: none; }
+.intro .lock i { position: absolute; width: 22%; aspect-ratio: 1; border: 4px solid #9dffc4; }
+.intro .lock i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; border-radius: 12px 0 0 0; }
+.intro .lock i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; border-radius: 0 12px 0 0; }
+.intro .lock i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; border-radius: 0 0 0 12px; }
+.intro .lock i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; border-radius: 0 0 12px 0; }
+.intro .ledring { position: absolute; left: 0; top: 0; z-index: 6; width: 10px; height: 10px; opacity: 0; border-radius: 40%; border: 5px solid #3FA9C9; box-shadow: 0 0 40px 8px rgba(63, 169, 201, .7), inset 0 0 40px rgba(63, 169, 201, .4); pointer-events: none; }
+.intro .chip { position: absolute; left: 0; top: 0; z-index: 8; display: flex; align-items: center; gap: 8px; background: #7fe3a0; color: #0b2d21; border-radius: 14px; padding: 9px 14px; font: 700 clamp(12px, 1.7vh, 16px) var(--body); opacity: 0; white-space: nowrap; }
+.intro .chip b { font-family: var(--display); margin-left: 6px; }
+.intro .chip .ic { width: 18px; height: 18px; stroke-width: 3; }
+.intro .plus { position: absolute; left: 0; top: 0; z-index: 8; font-size: clamp(2rem, 6vh, 3.4rem); color: #F2A900; text-shadow: 0 4px 24px rgba(0, 0, 0, .5); opacity: 0; pointer-events: none; }
+.intro .slow { position: absolute; top: 22px; left: 24px; z-index: 9; font: 700 13px var(--body); letter-spacing: .24em; text-transform: uppercase; color: #9ad8ee; display: flex; align-items: center; gap: 8px; opacity: 0; }
+.intro .slow i { width: 9px; height: 9px; border-radius: 50%; background: #ff5a4a; animation: livepulse 1.2s infinite; }
+.intro .vig { position: absolute; inset: 0; pointer-events: none; z-index: 4; background: radial-gradient(circle at 50% 50%, transparent 45%, rgba(0, 0, 0, .55) 100%); }
+
+.intro .black { position: absolute; inset: 0; background: #000; opacity: 0; z-index: 8; pointer-events: none; }
+
+/* boom */
+.intro .flash { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 12; pointer-events: none; }
+.intro .boom { position: absolute; left: 50%; top: 50%; z-index: 11; pointer-events: none; }
+.intro .boom i { position: absolute; left: 0; top: 0; width: 40vmin; aspect-ratio: 1; margin: -20vmin 0 0 -20vmin; border-radius: 50%; border: 4px solid #4fc27c; opacity: 0; }
+.intro .bt { position: absolute; inset: 0; z-index: 13; display: grid; place-items: center; text-align: center; opacity: 0; pointer-events: none; background: #0b2d21; }
+.intro .bt b { display: block; font-size: clamp(3.4rem, 13vw, 10rem); letter-spacing: -.04em; line-height: 1; color: #4fc27c; }
+.intro .bt b em { font-style: normal; color: #fff; }
+.intro .bt span { display: block; font: 600 clamp(.95rem, 2vw, 1.4rem) var(--body); letter-spacing: .3em; text-transform: uppercase; color: #F2A900; margin-top: 8px; }
+.intro.go .flash { animation: flash .6s ease-out both; }
+.intro.go .boom i { animation: shock 1.1s cubic-bezier(.1, .7, .3, 1) both; }
+.intro.go .boom i:nth-child(2) { animation-delay: .12s; border-color: #F2A900; }
+.intro.go .boom i:nth-child(3) { animation-delay: .24s; border-color: #3FA9C9; }
+.intro.go .bt { animation: btxt 1.1s cubic-bezier(.2, .9, .3, 1) .15s both; }
+.intro.reveal { animation: ovout .85s ease-in forwards; }
+@keyframes flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes shock { 0% { transform: scale(.05); opacity: 1; } 100% { transform: scale(5); opacity: 0; } }
+@keyframes btxt { 0% { opacity: 0; transform: scale(2); } 25% { opacity: 1; } 100% { opacity: 1; transform: scale(1); } }
+@keyframes ovout { to { opacity: 0; transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .intro-on .intro { display: none; } .intro-on .app { opacity: 1; } }
+.intro .logo #iris { transform-box: fill-box; transform-origin: 50% 50%; }

@@ -27,8 +27,8 @@ th{font-family:var(--display)}.tag{padding:2px 10px;border-radius:99px;backgroun
 .acts{display:flex;gap:8px;align-items:center}.acts form{display:inline}.link{background:none;border:0;color:#a8341f;font-weight:700;cursor:pointer;padding:0}
 </style></head>
 <body>
-<header class="nav"><div class="wrap"><a href="index.html" class="logo"><img src="assets/logo.png" alt="Segbin"></a>
-<nav class="links" style="display:flex"><a href="index.html">Site</a><a href="logout.php" class="cta">Log out</a></nav></div></header>
+<header class="nav"><div class="wrap"><a href="index.html" class="logo" style="display:flex;align-items:center;gap:10px"><img src="assets/logo.png" alt="" style="height:44px"><span style="font-family:var(--display);font-weight:700;font-size:1.5rem;letter-spacing:-.02em;color:var(--ink)"><b style="color:#1E8A4C">SSeg</b>Bin</span></a>
+<nav class="links" style="display:flex"><a href="admin.php">Dashboard</a><a href="index.html">Site</a><a href="logout.php" class="cta">Log out</a></nav></div></header>
 
 <main class="wrap adm">
   <h1>Users</h1>

@@ -12,7 +12,7 @@
 <body>
   <header class="nav" id="nav">
     <div class="wrap">
-      <a href="index.html" class="logo"><img src="assets/logo.png" alt="Segbin"></a>
+      <a href="index.html" class="logo" style="display:flex;align-items:center;gap:10px"><img src="assets/logo.png" alt="" style="height:44px"><span style="font-family:var(--display);font-weight:700;font-size:1.5rem;letter-spacing:-.02em;color:var(--ink)"><b style="color:#1E8A4C">SSeg</b>Bin</span></a>
       <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false">&#9776;</button>
       <nav class="links" id="links">
         <a href="index.html#how">How it works</a>
@@ -28,6 +28,7 @@
       <h1>Your points, one tap away.</h1>
       <p>Log in with your RFID number or email to see your deposit history and claim rewards.</p>
       <div class="rfid" id="rfidCard" aria-hidden="true"><span>Segbin ID</span><b id="rfidShow">0000000000</b></div>
+      <ul class="cardlist" id="cardList" aria-label="Segbin cards"></ul>
     </section>
 
     <section class="auth-form-side">

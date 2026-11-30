@@ -1,115 +1,223 @@
-
 <!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Segbin - Smart waste segregation and recycling rewards for schools and barangays.">
-  <title>Segbin | Sort your waste, earn rewards</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Segbin | Smart waste segregation</title>
+<script>try{if(!sessionStorage.getItem('segbinIntro')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('intro-on')}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="app.css?v=9">
+<link rel="stylesheet" href="intro.css?v=7">
 </head>
 <body>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="bin" viewBox="0 0 48 48"><path d="M17 5h14l1.5 3H40v4H8V8h7.5L17 5Z"/><path d="M11 15h26l-2 28H13l-2-28Zm6 5v18h3V20h-3Zm11 0v18h3V20h-3Z" fill-rule="evenodd"/></symbol>
-  </svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><path d="M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-2-4-6-3-5 0M12 7c2-4 6-3 5 0"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4v2a3 3 0 0 0 4 2.8M16 6h4v2a3 3 0 0 1-4 2.8M12 14v4M8 21h8M10 18h4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 1h13v-3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M21 20v-1a4 4 0 0 0-3-3.9M16 4.1a3.5 3.5 0 0 1 0 6.8"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15M5 19c3-5 6-8 10-10"/></symbol>
+  <symbol id="bin" viewBox="0 0 48 48"><path d="M17 5h14l1.5 3H40v4H8V8h7.5L17 5Z"/><path d="M11 15h26l-2 28H13l-2-28Zm6 5v18h3V20h-3Zm11 0v18h3V20h-3Z" fill-rule="evenodd"/></symbol>
+  <symbol id="bottle" viewBox="0 0 80 200">
+    <rect x="28" y="2" width="24" height="15" rx="3" fill="#e8f2ff"/>
+    <path d="M31 17h18v22c0 10 16 16 16 40v103c0 12-8 17-18 17H33c-10 0-18-5-18-17V79c0-24 16-30 16-40z" fill="#3d9bff"/>
+    <rect x="15" y="108" width="50" height="46" fill="#1d5fa3" opacity=".65"/>
+    <rect x="22" y="70" width="6" height="110" rx="3" fill="#fff" opacity=".35"/>
+  </symbol>
+</svg>
 
-  <header class="nav" id="nav">
-    <div class="wrap">
-      <a href="index.html" class="logo"><img src="assets/logo.png" alt="Segbin"></a>
-      <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false">&#9776;</button>
-      <nav class="links" id="links">
-        <a href="#how">How it works</a>
-        <a href="#categories">What goes where</a>
-        <a href="#rewards">Rewards</a>
-        <a href="login.html" class="cta">Log in</a>
-      </nav>
-    </div>
-  </header>
+<!-- ===== INTRO ===== -->
+<div class="intro" id="intro" aria-hidden="true">
+  <div class="grid"></div>
+  <div class="istage" id="istage">
+    <svg class="logo" id="lg" viewBox="0 0 400 440">
+      <defs>
+        <linearGradient id="gbody" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5fd392"/><stop offset="1" stop-color="#3dbb74"/></linearGradient>
+        <clipPath id="lensclip"><circle cx="200" cy="268" r="41"/></clipPath>
+      </defs>
+      <g class="sq" id="sq">
+        <ellipse cx="200" cy="172" rx="104" ry="15" fill="#04150f"/>
+        <g class="drop" id="drop"><use href="#bottle" x="168" y="-70" width="64" height="160"/></g>
+        <path id="body" d="M96 170H304L290 380Q288 400 268 400H132Q112 400 110 380Z" fill="url(#gbody)"/>
+        <path d="M96 170H304L301 196H99Z" fill="#000" opacity=".07"/>
+        <g id="lens">
+          <circle id="lensring" cx="200" cy="268" r="58" fill="#fff"/>
+          <circle cx="200" cy="268" r="42" fill="#0F3D2E"/>
+          <g clip-path="url(#lensclip)">
+            <g id="iris"><circle cx="200" cy="268" r="26" fill="#3FA9C9"/><circle cx="191" cy="259" r="7.5" fill="#fff"/></g>
+            <rect class="eyelid" id="eyelid" x="150" y="224" width="100" height="90" fill="#3dbb74"/>
+          </g>
+        </g>
+        <path class="smile" id="smile" d="M152 346Q200 376 248 346" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round"/>
+        <g class="badge" id="badge"><circle cx="300" cy="372" r="46" fill="#0F3D2E"/><circle cx="300" cy="372" r="38" fill="#F2A900"/><polygon points="300.0,347.0 306.2,363.5 323.8,364.3 310.0,375.2 314.7,392.2 300.0,382.5 285.3,392.2 290.0,375.2 276.2,364.3 293.8,363.5" fill="#fff"/></g>
+        <g class="lid" id="lid">
+          <rect x="165" y="104" width="70" height="30" rx="11" fill="#E6F2EA"/>
+          <rect x="70" y="130" width="260" height="40" rx="20" fill="#E6F2EA"/>
+          <path d="M306 134C318 108 344 98 366 96C364 118 346 144 312 146Z" fill="#4fc27c"/><path d="M312 142C328 124 345 110 360 102" stroke="#0F3D2E" stroke-width="4" fill="none" stroke-linecap="round" opacity=".7"/>
+        </g>
+      </g>
+    </svg>
+  </div>
 
-  <main>
-    <section class="hero">
-      <div class="wrap">
-        <div class="hero-in">
-          <h1>Sort it right. Get points for it.</h1>
-          <p class="lead">Segbin reads your school or barangay ID, checks what you drop in, and adds EcoPoints to your account. Points turn into supplies, meals, and more.</p>
-          <div class="actions">
-            <a href="login.html" class="btn">Get started</a>
-            <a href="#how" class="btn ghost">See how it works</a>
-          </div>
+  <div class="beam" id="beam"></div>
+  <div class="conv" id="conv"><i></i><i></i><i></i></div>
+  <div class="lock" id="lock"><i></i><i></i><i></i><i></i></div>
+  <div class="ledring" id="ledring"></div>
+  <div class="chip" id="chip"><svg class="ic"><use href="#i-check"/></svg>Plastic bottle &middot; Recyclable<b>+10</b></div>
+  <div class="plus" id="plus">+10</div>
+  <div class="slow" id="slow"><i></i>Slow motion</div>
+  <div class="vig"></div>
+
+  <div class="black"></div>
+  <div class="flash"></div>
+  <div class="boom"><i></i><i></i><i></i></div>
+  <div class="bt"><div><b>SSeg<em>Bin</em></b><span>Sort it. Tap it. Earn it.</span></div></div>
+  <div class="cap" id="introCap"></div>
+  <button class="skip" id="skipIntro" type="button">Skip intro &rsaquo;</button>
+</div>
+
+<!-- ===== WEBSITE ===== -->
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="index.html" title="Segbin home"><img src="assets/logo-dark.png" alt=""><span><span class="wm"><b>SSeg</b>Bin</span><small>Sort and earn rewards</small></span></a>
+    <span class="lbl">Explore</span>
+    <button class="nv" type="button" data-view="home"><svg class="ic"><use href="#i-home"/></svg>Live overview</button>
+    <button class="nv" type="button" data-view="how"><svg class="ic"><use href="#i-book"/></svg>How it works</button>
+    <button class="nv" type="button" data-view="try"><svg class="ic"><use href="#i-play"/></svg>Try it yourself</button>
+    <button class="nv" type="button" data-view="guide"><svg class="ic"><use href="#i-book"/></svg>Item guide</button>
+    <button class="nv" type="button" data-view="rewards"><svg class="ic"><use href="#i-gift"/></svg>Rewards</button>
+    <div class="grow"></div>
+    <a class="out alt" href="login.html"><svg class="ic"><use href="#i-out"/></svg>Log in</a>
+    <a class="out" href="login.html#register"><svg class="ic"><use href="#i-users"/></svg>Register your RFID</a>
+    <p class="tiny"><a href="#" id="replay">Replay intro</a></p>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <div><h1 id="pgTitle">Segbin</h1><p id="pgSub"></p></div>
+      <div class="r"><span class="chipx t"><i class="live"></i><span id="clock"></span></span></div>
+    </header>
+    <div class="stage">
+
+      <!-- LIVE OVERVIEW -->
+      <section class="view g12 v-over" id="v-home" data-title="Segbin, live" data-sub="What the bins are doing right now. Updates every few seconds.">
+        <div class="tile s3"><span class="ico"><svg class="ic"><use href="#i-check"/></svg></span><div><b id="tItems">0</b><small>Items sorted right</small></div></div>
+        <div class="tile blue s3"><span class="ico"><svg class="ic"><use href="#i-users"/></svg></span><div><b id="tStudents">0</b><small>Students taking part</small></div></div>
+        <div class="tile gold s3"><span class="ico"><svg class="ic"><use href="#i-trophy"/></svg></span><div><b id="tPoints">0</b><small>EcoPoints given out</small></div></div>
+        <div class="tile s3" id="tFullBox"><span class="ico"><svg class="ic"><use href="#i-bell"/></svg></span><div><b id="tFull">0</b><small>Bins reported full</small></div></div>
+
+        <div class="card hero s5">
+          <div class="row"><div>
+            <span class="eyebrow">Smart waste segregation</span>
+            <h2>Sort it. Tap it. Earn it.</h2>
+            <p>Tap your RFID card, drop your trash in the right bin, and earn EcoPoints you can trade for school supplies, tumblers and canteen vouchers.</p>
+            <div class="cta"><a class="btn light" href="login.html">Log in</a><button class="btn line" type="button" onclick="segbinShow('try')">Try the sorting game</button></div>
+          </div></div>
         </div>
+        <div class="card s7"><h3>Items sorted this week <small>all students</small></h3><div class="bars" id="wk"></div></div>
 
-        <div class="sorter hero-in d2" id="sorter">
-          <div class="sorter-head">
-            <span>Try it: which bin does this go in?</span>
-            <span class="balance"><b id="pts">0</b>EcoPoints</span>
-          </div>
-          <div class="item"><small>Item</small><h2 id="itemName">Banana peel</h2></div>
-          <p class="feedback" id="feedback" role="status">Choose a bin below.</p>
-          <div class="bins">
+        <div class="card s4"><h3>Bins right now <small id="binsNote" class="offline"></small></h3><div class="body" id="binsBox"></div></div>
+        <div class="card s4"><h3>Top sorters <small>first names only</small></h3><div class="body"><ul class="list" id="board"></ul></div></div>
+        <div class="card s4"><h3>Just dropped in</h3><div class="body"><ul class="list" id="recent"></ul></div></div>
+      </section>
+
+      <!-- HOW IT WORKS -->
+      <section class="view" id="v-how" data-title="How it works" data-sub="Three steps, and the bin does the checking.">
+        <div class="steps">
+          <article class="card step"><span class="n">1</span><h3>Tap your ID</h3><p>Hold your RFID card to the reader. The bin knows who you are, and the screen shows your EcoPoints.</p>
+            <svg class="art" viewBox="0 0 200 120"><rect x="30" y="34" width="110" height="68" rx="12" fill="#10231a"/><rect x="42" y="48" width="30" height="22" rx="5" fill="#d9a62e"/><path d="M150 40c12 8 12 36 0 44M162 30c20 14 20 54 0 68" stroke="#5f9a3a" stroke-width="6" fill="none" stroke-linecap="round"/><rect x="42" y="82" width="70" height="7" rx="3" fill="#2f5a3d"/></svg></article>
+          <article class="card step"><span class="n">2</span><h3>Drop it in</h3><p>The camera looks at your item and checks it against the bin you chose. Right bin: the LED lights up in the bin's colour.</p>
+            <svg class="art" viewBox="0 0 200 120"><use href="#bottle" x="78" y="-4" width="34" height="86"/><path d="M52 70h96l-8 44H60z" fill="#2c74b3"/><rect x="48" y="64" width="104" height="9" rx="4" fill="#1d5f98"/></svg></article>
+          <article class="card step"><span class="n">3</span><h3>Earn and redeem</h3><p>Every correct item adds points. Wrong bin means no points. Spend your points on rewards, approved by the admin.</p>
+            <svg class="art" viewBox="0 0 200 120"><circle cx="100" cy="60" r="42" fill="#f3c654"/><circle cx="100" cy="60" r="30" fill="none" stroke="#b98a14" stroke-width="5"/><path d="M100 40l6 14 15 1-11 10 4 15-14-8-14 8 4-15-11-10 15-1z" fill="#b98a14"/></svg></article>
+        </div>
+        <div class="cat3">
+          <article class="card catcard" style="--c:#5f9a3a"><h3>Biodegradable <span class="pts">+5 pts</span></h3><p class="hint">Green LED. Breaks down naturally.</p><ul><li>Banana peel</li><li>Apple core</li><li>Dry leaves</li><li>Vegetable trimmings</li></ul></article>
+          <article class="card catcard" style="--c:#6b7479"><h3>Non-biodegradable <span class="pts">+3 pts</span></h3><p class="hint">Grey LED. Residual waste.</p><ul><li>Snack wrapper</li><li>Used tissue</li><li>Styrofoam cup</li></ul></article>
+          <article class="card catcard" style="--c:#2c74b3"><h3>Recyclable <span class="pts">+10 pts</span></h3><p class="hint">Blue LED. Can be made into something new.</p><ul><li>Plastic bottle</li><li>Cardboard box</li><li>Aluminum can</li><li>Old newspaper</li></ul></article>
+        </div>
+        <div class="card"><h3>When a bin is full</h3><p style="color:var(--soft)">Students can alert the admin that a bin is full. While it is reported, the buzzer sounds if someone holds an item for that bin to the camera, and the deposit is blocked. Once the admin empties the bin, deposits open again.</p></div>
+      </section>
+
+      <!-- TRY IT -->
+      <section class="view v-full" id="v-try" data-title="Try it yourself" data-sub="Pick the right bin for each item. No account needed.">
+        <div class="card game">
+          <div class="score"><span>Score<b id="gScore">0</b></span><span>Streak<b id="gStreak">0</b></span><span>Best<b id="gBest">0</b></span></div>
+          <div class="item" id="gItem">Banana peel</div>
+          <p class="why" id="gWhy">Which bin does it go in?</p>
+          <div class="bins" id="gBins">
             <button class="bin" data-type="bio"><svg><use href="#bin"/></svg>Biodegradable<em>+5 points</em></button>
             <button class="bin" data-type="non"><svg><use href="#bin"/></svg>Non-biodegradable<em>+3 points</em></button>
             <button class="bin" data-type="rec"><svg><use href="#bin"/></svg>Recyclable<em>+10 points</em></button>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="section alt" id="how">
-      <div class="wrap">
-        <div class="head">
-          <h2>Three steps at the bin</h2>
-          <p>No app and no forms. Your ID is your account.</p>
-        </div>
-        <ol class="steps">
-          <li><h3>Tap your ID</h3><p>Hold your registered RFID card to the reader so Segbin knows whose deposit it is.</p></li>
-          <li><h3>Choose the category</h3><p>Select biodegradable, non-biodegradable, or recyclable, then drop the item in that compartment.</p></li>
-          <li><h3>Collect your points</h3><p>Accepted deposits are added to your balance right away. Wrong bin? No points, and the screen tells you why.</p></li>
-        </ol>
-      </div>
-    </section>
+      <!-- REWARDS -->
+      <section class="view v-guide" id="v-guide" data-title="Item guide" data-sub="Food scraps, wrappers and bottles the camera knows, and the bin each one goes in.">
+<div id="guide" style="display:contents">
+<div class="card demo">
+  <h3>What the camera does</h3>
+  <svg viewBox="0 0 300 250" aria-hidden="true">
+    <rect x="60" y="8" width="180" height="40" rx="12" fill="#f1f7ec" stroke="#d9e4d2"/>
+    <text id="dItem" x="150" y="34" text-anchor="middle" font-family="Inter,sans-serif" font-weight="700" font-size="15" fill="#10231a" opacity="0">brand</text>
+    <circle cx="150" cy="78" r="18" fill="#10231a"/><circle id="dEye" cx="150" cy="78" r="10" fill="#4fc27c"/><circle cx="154" cy="74" r="3" fill="#fff"/>
+    <g id="dScan" opacity="0"><rect x="60" y="76" width="180" height="4" rx="2" fill="#4fc27c" opacity=".8"/></g>
+    <g id="dDropG"><circle id="dDrop" cx="150" cy="120" r="9" fill="#7fd256" opacity="0"/></g>
+    <path id="dBody" d="M80 150 H220 L208 240 Q207 246 200 246 H100 Q93 246 92 240 Z" fill="#5f9a3a"/>
+    <g id="dLid" style="transform-origin:80px 148px;transform-box:view-box"><rect id="dLidR" x="72" y="138" width="156" height="14" rx="6" fill="#7fd256"/></g>
+    <circle cx="150" cy="200" r="16" fill="#fff" opacity=".9"/><path d="M143 200 l5 5 l9 -10" stroke="#1E8A4C" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    <text id="dPts" x="150" y="128" text-anchor="middle" font-family="Inter,sans-serif" font-weight="800" font-size="20" opacity="0"></text>
+  </svg>
+  <div class="lbl">Tap an item</div>
+  <div class="msg">Pick any item on the right to watch the bin scan it and open the right lid.</div>
+  <p class="hint">Show the item to the camera. When it is recognised, the right bin opens by itself and your points go up.</p>
+</div>
+<div class="card gl">
+  <h3>Items the camera recognises</h3>
+  <div class="bar">
+    <input type="search" placeholder="Search an item or brand" aria-label="Search items">
+    <button type="button" class="fl on" data-f="all">All</button>
+    <button type="button" class="fl" data-f="bio">Biodegradable</button>
+    <button type="button" class="fl" data-f="non">Non-biodegradable</button>
+    <button type="button" class="fl" data-f="rec">Recyclable</button>
+    <span class="count"></span>
+  </div>
+  <div class="list"></div>
+</div>
+</div>
+      </section>
 
-    <section class="section" id="categories">
-      <div class="wrap">
-        <div class="head">
-          <h2>What goes where</h2>
-          <p>Cleaner sorting is worth more. Recyclables earn the most.</p>
+      <section class="view v-rows" id="v-rewards" data-title="Rewards" data-sub="Log in to redeem. Points are held when you ask, and the admin approves."> 
+        <div class="rgrid">
+          <article class="card reward"><header><h3>School supplies kit</h3><span class="cost">100 pts</span></header><p>Notebooks, pens, and folders from the school booth.</p><a class="btn sm" href="login.html">Log in to redeem</a></article>
+          <article class="card reward"><header><h3>Reusable tumbler</h3><span class="cost">250 pts</span></header><p>An insulated bottle to cut down on single-use plastic.</p><a class="btn sm" href="login.html">Log in to redeem</a></article>
+          <article class="card reward"><header><h3>Canteen or co-op voucher</h3><span class="cost">500 pts</span></header><p>Good for a meal or groceries.</p><a class="btn sm" href="login.html">Log in to redeem</a></article>
         </div>
-        <div class="cats">
-          <div class="cat" style="--c:var(--bio)"><i></i><h3>Biodegradable</h3><p>Food scraps, fruit peels, vegetable waste, dry leaves.</p><strong>+5</strong></div>
-          <div class="cat" style="--c:var(--non)"><i></i><h3>Non-biodegradable</h3><p>Snack wrappers, styrofoam, used tissue, other residual waste.</p><strong>+3</strong></div>
-          <div class="cat" style="--c:var(--rec)"><i></i><h3>Recyclable</h3><p>Plastic bottles, aluminum cans, paper, and cardboard.</p><strong>+10</strong></div>
+        <div class="card" style="align-self:start"><h3>How points add up</h3>
+          <div class="mix"><div class="leg" style="max-width:420px">
+            <span><i style="background:#7fd256"></i>Biodegradable<b>+5</b></span>
+            <span><i style="background:#c3cbd0"></i>Non-biodegradable<b>+3</b></span>
+            <span><i style="background:#3d9bff"></i>Recyclable<b>+10</b></span></div>
+            <p style="color:var(--soft);flex:1">Ten recyclable items already unlock the supplies kit. Keep sorting correctly, because wrong-bin drops earn nothing.</p></div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="section alt" id="rewards">
-      <div class="wrap rewards">
-        <div class="head">
-          <h2>Spend what you sort</h2>
-          <p>Points are redeemed at your school booth or barangay hall. The sorter above feeds this tracker, so try a few items.</p>
-          <div class="bal"><b id="pts2">0</b> EcoPoints</div>
-        </div>
-        <div>
-          <article class="reward" data-cost="100"><header><h3>School supplies kit</h3><span class="cost">100 pts</span></header><p>Notebooks, pens, and folders from the school booth.</p><div class="meter"><span></span></div><div class="status"></div></article>
-          <article class="reward" data-cost="250"><header><h3>Reusable tumbler</h3><span class="cost">250 pts</span></header><p>An insulated bottle to cut down on single-use plastic.</p><div class="meter"><span></span></div><div class="status"></div></article>
-          <article class="reward" data-cost="500"><header><h3>Canteen or co-op voucher</h3><span class="cost">500 pts</span></header><p>Good for a meal or groceries.</p><div class="meter"><span></span></div><div class="status"></div></article>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="wrap">
-      <div><h2>Segbin</h2><p>Smart waste segregation and recycling rewards for schools and barangays.</p></div>
-      <div><h3>Explore</h3><a href="#how">How it works</a><a href="#categories">What goes where</a><a href="#rewards">Rewards</a></div>
-      <div><h3>Account</h3><a href="login.html">Log in</a><a href="login.html#register">Register your RFID</a></div>
-      <p class="copy">&copy; 2026 Segbin</p>
     </div>
-  </footer>
+  </div>
+</div>
 
-  <script src="script.js"></script>
-</body>
-</html>
+<script src="app.js?v=7"></script>
+<script src="catalog.js?v=7"></script>
+<script src="home.js?v=7"></script>
+<script src="guide.js?v=7"></script>
+<script src="intro.js?v=7"></script>
+<script>/*introSafety*/setTimeout(function(){try{document.documentElement.classList.remove("intro-on");var i=document.getElementById("intro");if(i)i.remove()}catch(e){}},20000)</script>
+</body></html>

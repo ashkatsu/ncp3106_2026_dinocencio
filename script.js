@@ -11,7 +11,7 @@ burger.addEventListener('click', () => {
 });
 links.addEventListener('click', e => { if (e.target.closest('a')) links.classList.remove('open'); });
 
-/* Highlight the section in view (home page only) */
+/* Highlight the section in view (pages that have sections) */
 const sections = $$('main section[id]');
 if (sections.length) {
   const io = new IntersectionObserver(entries => {
@@ -109,12 +109,6 @@ if ($('#loginForm')) {
   const card = $('#rfidCard'), cardNum = $('#rfidShow');
   const setCard = v => { cardNum.textContent = (v + '0000000000').slice(0, 10); };
   $('#rr').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, ''); setCard(e.target.value); });
-  $('#tapBtn').addEventListener('click', () => {
-    const id = String(Math.floor(Math.random() * 9e9) + 1e9);
-    $('#rr').value = id; setCard(id);
-    card.classList.remove('tapped'); void card.offsetWidth; card.classList.add('tapped');
-    setTimeout(() => card.classList.remove('tapped'), 1200);
-  });
 
   const check = (input, msg) => {
     const f = input.closest('.field'), bad = !!msg;
@@ -136,11 +130,36 @@ if ($('#loginForm')) {
       if (!r.ok) throw new Error(`Authentication request failed with status ${r.status}.`);
       return await r.json();
     } catch {
-      return { ok: false, message: 'Cannot reach the authentication service. Make sure Apache and MySQL are running, then open http://localhost/ncp3106_2026_dinocencio/login.html.' };
+      return { ok: false, message: 'Cannot reach the authentication service. Make sure Apache and MySQL are running and that you ran segbin_update.sql, then open http://localhost/ncp3106_2026_dinocencio/login.html.' };
     }
   };
 
-  const handle = (form, rules, build) => form.addEventListener('submit', async e => {
+  const showNote = (msg, bad) => { note.textContent = msg; note.classList.toggle('bad', !!bad); note.hidden = false; };
+
+  /* The 4 Segbin cards and whether each already has an account */
+  let cards = [], tapIdx = 0;
+  const loadCards = async () => {
+    const r = await send({ action: 'cards' });
+    cards = r.ok ? r.cards : [];
+    $('#cardList').innerHTML = cards.map(c =>
+      `<li><b>${c.rfid}</b><span>${c.label}</span><em class="${c.taken ? 'taken' : ''}">${c.taken ? 'Registered' : 'Available'}</em></li>`).join('');
+    return r;
+  };
+  loadCards();
+
+  /* "Simulate tap" picks the next card that has no account yet */
+  $('#tapBtn').addEventListener('click', async () => {
+    const r = await loadCards();
+    if (!r.ok) return showNote(r.message, true);
+    const free = cards.filter(c => !c.taken);
+    if (!free.length) return showNote('All 4 cards already have accounts.', true);
+    const id = free[tapIdx++ % free.length].rfid;
+    $('#rr').value = id; setCard(id);
+    card.classList.remove('tapped'); void card.offsetWidth; card.classList.add('tapped');
+    setTimeout(() => card.classList.remove('tapped'), 1200);
+  });
+
+  const handle = (form, rules, build, done) => form.addEventListener('submit', async e => {
     e.preventDefault();
     const results = rules.map(([el, fn]) => check($(el), fn($(el).value.trim())));
     if (!results.every(Boolean)) { note.hidden = true; return; }
@@ -148,8 +167,9 @@ if ($('#loginForm')) {
     btn.disabled = true;
     const res = await send(build());
     btn.disabled = false;
-    note.textContent = res.message; note.classList.toggle('bad', !res.ok); note.hidden = false;
+    showNote(res.message, !res.ok);
     if (res.ok && res.redirect) setTimeout(() => { location.href = res.redirect; }, 800);
+    if (res.ok && done) done(res);
   });
 
   handle($('#loginForm'), [
@@ -162,5 +182,12 @@ if ($('#loginForm')) {
     ['#rr', v => /^\d{10}$/.test(v) ? '' : 'RFID numbers have 10 digits. Tap your card or type it in.'],
     ['#re', v => emailOk(v) ? '' : 'Enter a valid email address.'],
     ['#rp', v => v.length >= 6 ? '' : 'Use at least 6 characters.']
-  ], () => ({ action: 'register', name: $('#rn').value.trim(), rfid: $('#rr').value.trim(), email: $('#re').value.trim(), password: $('#rp').value }));
+  ], () => ({ action: 'register', name: $('#rn').value.trim(), rfid: $('#rr').value.trim(), email: $('#re').value.trim(), password: $('#rp').value }),
+  /* after registering, jump to the Log in tab with the RFID filled in */
+  res => setTimeout(() => {
+    const id = $('#rr').value;
+    $('#regForm').reset(); setCard(''); loadCards();
+    show('login'); $('#lid').value = id;
+    showNote(res.message, false);
+  }, 1200));
 }
