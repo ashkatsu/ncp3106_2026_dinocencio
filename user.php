@@ -15,7 +15,8 @@ $myPen = array_values(array_filter($myLed, fn($l) => $l['kind'] === 'penalty'));
 $revOf = []; foreach ($myLed as $l) if ($l['reverses_id']) $revOf[(int)$l['reverses_id']] = (int)$l['id'];
 
 $myRed = rows($pdo, 'SELECT * FROM redeems WHERE user_id = ? ORDER BY id DESC', [$uid]);
-$myAl  = rows($pdo, 'SELECT * FROM alerts WHERE user_id = ? ORDER BY id DESC', [$uid]);
+$myAl  = rows($pdo, 'SELECT a.*, s.code station_code FROM alerts a LEFT JOIN stations s ON s.id = a.station_id WHERE a.user_id = ? ORDER BY a.id DESC', [$uid]);
+$repSt = report_stations($pdo, $me);
 $myDep = rows($pdo, 'SELECT * FROM deposits WHERE user_id = ? ORDER BY id DESC LIMIT 100', [$uid]);
 $agg = rows($pdo, "SELECT COUNT(*) total, COALESCE(SUM(status = 'accepted'), 0) ok, COALESCE(SUM(status = 'wrong'), 0) wrong, COALESCE(SUM(points), 0) earned,
   COALESCE(SUM(status = 'accepted' AND actual = 'bio'), 0) bio,
@@ -64,7 +65,7 @@ shell_open([
   <div class="card s7"><h3>Your week <small>accepted items per day</small></h3><?= week_chart($week) ?></div>
 
   <div class="card s4"><h3>What you sorted</h3><?= cat_donut(['bio' => $agg['bio'], 'non' => $agg['non'], 'rec' => $agg['rec']]) ?></div>
-  <div class="card s4"><h3>Bins right now <small>live</small></h3><div class="body"><?= bin_lines($pdo, false) ?></div></div>
+  <div class="card s4"><h3>Bins right now <small>live</small></h3><div class="body"><?= bin_lines($pdo, false, (int)$me['is_simulated']) ?></div></div>
   <div class="card s4"><h3>Latest deposits <small><button class="btn sm ghost" type="button" onclick="segbinShow('history')">See all</button></small></h3>
     <div class="body">
     <?php if ($myDep): ?><ul class="list">
@@ -175,32 +176,39 @@ shell_open([
 </section>
 
 <!-- ALERTS -->
-<section class="view g12 v-full" id="v-alerts" data-title="Alert the admin" data-sub="Bin already full? Tell the admin. A full bin blocks new deposits for that category until it is emptied.">
+<section class="view g12 v-full" id="v-alerts" data-title="Alert the admin" data-sub="Compartment full? Tell the admin. The bin's own sensor decides whether a compartment opens; your report helps the admin empty it sooner.">
   <div class="card s5"><h3>Report a full bin</h3>
-    <?= bin_lines($pdo, false) ?>
+    <?= bin_lines($pdo, false, (int)$me['is_simulated']) ?>
     <form class="toolbar" method="post" action="user_action.php" style="margin-top:16px">
       <input type="hidden" name="csrf" value="<?= csrf() ?>">
       <input type="hidden" name="act" value="send_alert">
-      <select class="sel" name="bin" aria-label="Which bin is full">
+      <?php if (count($repSt) > 1): ?><select class="sel" name="station" aria-label="Which bin station">
+        <?php foreach ($repSt as $s): ?><option value="<?= (int)$s['id'] ?>"><?= h($s['code']) ?> &middot; <?= h($s['name']) ?></option><?php endforeach; ?>
+      </select><?php elseif ($repSt): ?><input type="hidden" name="station" value="<?= (int)$repSt[0]['id'] ?>"><?php endif; ?>
+      <select class="sel" name="bin" aria-label="Which compartment is full">
         <?php foreach (CATS as $k => $c): ?><option value="<?= h($k) ?>"><?= h($c['name']) ?></option><?php endforeach; ?>
       </select>
-      <button class="btn sm" type="submit">Report bin full</button>
+      <button class="btn sm" type="submit">Report compartment full</button>
     </form>
+    <p class="hint">The current sensor reading is saved with your report. Honest mistakes are never penalised; only a false report confirmed as deliberate by an administrator can cost points.</p>
   </div>
-  <div class="card s7"><h3>Your alerts</h3>
+  <div class="card s7"><h3>Your reports</h3>
     <?php if ($myAl): ?>
     <div class="scroll"><table class="tbl">
-      <thead><tr><th>Bin</th><th>Sent</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Report</th><th>Compartment</th><th>Sent</th><th>Sensor then</th><th>Status</th><th></th></tr></thead>
       <tbody>
       <?php foreach ($myAl as $a): ?>
         <tr>
-          <td><?= h(CATS[$a['bin']]['name'] ?? $a['bin']) ?></td><td><?= h(fmt_time($a['created_at'])) ?></td><td><?= alert_pill($a['status']) ?></td>
-          <td><?= $a['status'] === 'open' ? post_btn('user_action.php', ['act' => 'cancel_alert', 'id' => $a['id']], 'Cancel alert', 'btn sm ghost danger') : '' ?></td>
+          <td><b><?= h($a['reference']) ?></b></td>
+          <td><?= h(CATS[$a['bin']]['name'] ?? $a['bin']) ?><?= $a['station_code'] ? '<br><small>' . h($a['station_code']) . '</small>' : '' ?></td><td><?= h(fmt_time($a['created_at'])) ?></td>
+          <td><small><?= $a['sensor_status'] ? h(BIN_STATUS[$a['sensor_status']][0] ?? $a['sensor_status']) . ($a['sensor_fill_pct'] !== null ? ', ' . (int)$a['sensor_fill_pct'] . '%' : '') : 'no reading' ?></small></td>
+          <td><?= report_pill($a['status']) ?><?= $a['review_note'] !== '' ? '<br><small>' . h($a['review_note']) . '</small>' : '' ?></td>
+          <td><?= $a['status'] === 'open' ? post_btn('user_action.php', ['act' => 'cancel_alert', 'id' => $a['id']], 'Cancel report', 'btn sm ghost danger') : '' ?></td>
         </tr>
       <?php endforeach; ?>
       </tbody>
     </table></div>
-    <?php else: ?><p class="empty">You have not sent any alerts.</p><?php endif; ?>
+    <?php else: ?><p class="empty">You have not sent any reports.</p><?php endif; ?>
   </div>
 </section>
 

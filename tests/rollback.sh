@@ -2,9 +2,11 @@
 # Rollback procedure tests against SCRATCH databases (the live database is only read). Real HTTP against containers that run
 # the OLD code (exported from Git with "git archive", never checked out over the working tree).
 #     bash tests/rollback.sh run        [P2_REF=<commit of the Phase 2 checkpoint>]   (Phase 3 group runs when P2_REF is set)
+#                                       [P3_REF=<commit of the Phase 3 code>]         (Phase 4 group, needs P2_REF too)
 #     bash tests/rollback.sh teardown
 # Group B: Phase 2 -> code of WebApp (Phase 1), documented trigger removal, old code running, roll-forward + reconciliation.
 # Group C: Phase 3 -> code of the Phase 2 checkpoint (code only, no SQL), and back.
+# Group D: Phase 4 -> code of the Phase 3 commit (code only, no SQL), and back.
 set -u
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
@@ -20,7 +22,7 @@ sqlin() { docker exec -i $DBC sh -c "mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\
 web() { local name=$1 port=$2 src=$3 db=$4; docker run -d --rm --name "$name" --network $NET -p "$port:80" -v "$src:/var/www/html" -e DB_HOST=db -e DB_NAME=$db -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production $IMG >/dev/null; }
 cli() { local src=$1 db=$2; shift 2; docker run --rm --network $NET -v "$src:/var/www/html" -w /var/www/html -e DB_HOST=db -e DB_NAME=$db -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production $IMG "$@" 2>&1; }
 waitweb() { for i in $(seq 1 40); do [ "$(curl -s -o /dev/null -w '%{http_code}' -m 2 "$1/login.html")" = 200 ] && return 0; sleep 0.5; done; echo "container at $1 did not start"; }
-teardown() { docker stop rb-old rb-new rb-p2 >/dev/null 2>&1; for d in $DB $DB3; do sqlx "" "DROP DATABASE IF EXISTS $d"; done; true; }
+teardown() { docker stop rb-old rb-new rb-p2 rb-p3 >/dev/null 2>&1; for d in $DB $DB3; do sqlx "" "DROP DATABASE IF EXISTS $d"; done; true; }
 if [ "${1:-}" = teardown ]; then teardown; echo "torn down"; exit 0; fi
 [ "${1:-}" = run ] || { echo "usage: bash tests/rollback.sh run|teardown"; exit 1; }
 teardown
@@ -93,6 +95,17 @@ if [ -n "$P2_REF" ] && [ -f migrations/003_phase3_disposal_sessions.sql ]; then
   docker stop rb-p2 >/dev/null
   o=$(cli "$ROOT" $DB3 php tools/migrate.php); has C6 "back to Phase 3: nothing to migrate" "$o" "003 already applied"
   o=$(cli "$ROOT" $DB3 php tools/reconcile.php; echo "exit=$?"); has C7 "Phase 3 reconciliation consistent" "$o" "exit=0"
+  if [ -n "${P3_REF:-}" ] && [ -f migrations/004_phase4_ultrasonic_reports.sql ]; then
+    echo "=== D. Phase 4 -> code of the Phase 3 commit ($P3_REF) -> Phase 4 again (code only)"
+    has D1 "the scratch database is at 004 (Phase 4)" "$(cli "$ROOT" $DB3 php tools/migrate.php --status)" "004  004_phase4"
+    P3=$(export_ref p3 "$P3_REF"); web rb-p3 8094 "$P3" $DB3; waitweb http://localhost:8094
+    J4=$WD/rita_p3.jar
+    r=$(jpost http://localhost:8094/auth.php $J4 '{"action":"login","id":"rita@rb.local","password":"'$PW'"}'); has D2 "Phase 3 code runs on the Phase 4 database, login works" "$r" '"ok":true'
+    r=$(curl -s -m 20 -b $J4 http://localhost:8094/user.php); has D3 "Phase 3 student portal works" "$r" "You have 300 EcoPoints"
+    o=$(cli "$P3" $DB3 php tools/reconcile.php; echo "exit=$?"); has D4 "Phase 3 reconciliation consistent on the Phase 4 database" "$o" "exit=0"
+    docker stop rb-p3 >/dev/null
+    o=$(cli "$ROOT" $DB3 php tools/migrate.php); has D5 "back to Phase 4: nothing to migrate" "$o" "004 already applied"
+  fi
 fi
 
 chk Z1 "live database unchanged" "$LIVE0" "$(sqlx segbin_db "SELECT CONCAT((SELECT COUNT(*) FROM users),' ',(SELECT COALESCE(SUM(points),0) FROM users),' ',(SELECT COUNT(*) FROM points_ledger))")"

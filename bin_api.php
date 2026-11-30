@@ -8,10 +8,11 @@
      (tools/device.php seed-sim). It cannot skip a state, cannot use a physical station or device, cannot touch real cards or
      accounts, and never holds a device credential (nothing secret is sent to the browser).
 
-   GET  bin_api.php?status=1              -> {"ok":true,"full":{"bio":false,...}}   (no personal data)
+   GET  bin_api.php?status=1              -> {"ok":true,"full":{"bio":false,...},"compartments":[...]}   sensor status (Phase 4), no personal data
    GET  bin_api.php?sim_state=SIM-01      -> simulator view of a simulated station (administrator, development)
-   POST bin_api.php {"action":"sim","station":"SIM-01","op":"tap|classify|availability|poll|ack|verify|cancel|heartbeat", ...}
+   POST bin_api.php {"action":"sim","station":"SIM-01","op":"tap|classify|reading|availability|poll|ack|verify|cancel|heartbeat", ...}
         {"action":"sim_timeout","station":"SIM-01"}   development only: make the running simulated session's deadline due now
+        {"action":"sim_offline","station":"SIM-01"}   development only: age the simulated readings past their validity (sensor offline)
         header X-CSRF-Token: the page's token */
 require __DIR__ . '/config.php';
 header('Content-Type: application/json');
@@ -25,9 +26,13 @@ $simOk = $admin && dev_mode();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
   if (isset($_GET['status'])) {
-    $full = [];
-    foreach (CATS as $k => $c) $full[$k] = bin_full($pdo, $k);
-    out(['ok' => true, 'full' => $full]);
+    /* production: physical stations only. A compartment counts as full only when its SENSOR says Full (not because of a report) */
+    $full = array_fill_keys(array_keys(CATS), false); $list = [];
+    foreach (bin_overview($pdo, dev_mode() ? null : 0) as $s) foreach ($s['comps'] as $k => $m) {
+      if ($m['state'] === 'full') $full[$k] = true;
+      $list[] = ['station' => $s['code'], 'category' => $k, 'status' => $m['state'], 'fill_pct' => $m['state'] === 'offline' ? null : ($m['fill_pct'] === null ? null : (int)$m['fill_pct'])];
+    }
+    out(['ok' => true, 'full' => $full, 'compartments' => $list]);
   }
   if (isset($_GET['sim_state'])) {
     if (!$simOk) out(['ok' => false, 'code' => 'denied', 'message' => 'Simulator: administrators in development mode only.'], 403);
@@ -37,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     out(['ok' => true,
       'station' => ['code' => $st['code'], 'bypass' => (int)$st['dev_availability_bypass'], 'fault' => $st['fault']],
       'session' => $s,
-      'compartments' => rows($pdo, 'SELECT category, availability, availability_source, position, TIMESTAMPDIFF(SECOND, availability_at, NOW()) age FROM compartments WHERE station_id = ? ORDER BY id', [$st['id']]),
+      'compartments' => array_map(fn($c) => ['state' => comp_status($c)] + array_diff_key($c, ['fresh' => 1, 'availability_at' => 1, 'status' => 1]), rows($pdo, 'SELECT m.category, m.availability, m.availability_source, m.availability_at, m.status, m.position, m.fill_pct, m.distance_cm, m.sensor_error, m.empty_distance_cm, m.full_distance_cm, ' . fresh_sql() . ' fresh, TIMESTAMPDIFF(SECOND, m.availability_at, NOW()) age FROM compartments m WHERE m.station_id = ? ORDER BY m.id', [$st['id']])),
       'commands' => rows($pdo, 'SELECT command_id, action, status, ack_result, ack_position, delivery_count FROM device_commands WHERE station_id = ? ORDER BY id DESC LIMIT 6', [$st['id']]),
       'events' => rows($pdo, 'SELECT e.kind, e.code, e.from_state, e.to_state, e.created_at FROM disposal_events e WHERE e.station_id = ? ORDER BY e.id DESC LIMIT 14', [$st['id']]),
       'recent' => rows($pdo, 'SELECT ds.reference, ds.state, ds.points_awarded, ds.end_reason, u.full_name FROM disposal_sessions ds JOIN users u ON u.id = ds.user_id WHERE ds.station_id = ? ORDER BY ds.id DESC LIMIT 6', [$st['id']]),
@@ -71,6 +76,14 @@ if (($d['action'] ?? '') === 'sim_timeout') {   /* time travel for testing timeo
   disposal_housekeeping();
   out(['ok' => true, 'code' => 'timeout_applied', 'message' => 'Deadline reached; timeouts applied.']);
 }
+if (($d['action'] ?? '') === 'sim_offline') {   /* simulated sensor stops reporting: its readings become older than the validity window */
+  tx(function ($pdo) use ($st, $admin) {
+    ds_lock_station($pdo, $st['id']);
+    $pdo->prepare('UPDATE compartments SET availability_at = DATE_SUB(availability_at, INTERVAL ? SECOND) WHERE station_id = ? AND availability_at IS NOT NULL')->execute([(int)(setting_int('availability_max_age_seconds') ?? 300) + 1, (int)$st['id']]);
+    ds_log($pdo, null, (int)$st['id'], null, 'simulator', 'readings_aged', [], null, null, (int)$admin['id']);
+  });
+  out(['ok' => true, 'code' => 'offline_applied', 'message' => 'The simulated readings are now older than the validity window: compartments are Offline until the next reading.']);
+}
 if (($d['action'] ?? '') !== 'sim') out(['ok' => false, 'code' => 'unknown', 'message' => 'Unknown request.'], 400);
 
 /* act as the simulated device of this station that performs the operation (verified simulated + active) */
@@ -81,7 +94,7 @@ $dev = rows($pdo, "SELECT d.*, s.code station_code, s.status station_status, s.i
 if (!$dev) out(['ok' => false, 'code' => 'no_sim_device', 'message' => 'No active simulated ' . $type . ' at ' . $st['code'] . '. Run: php tools/device.php seed-sim'], 409);
 
 $in = ['op' => $op] + array_intersect_key($d, array_flip(['uid', 'event_id', 'label', 'confidence', 'candidates', 'source', 'session_ref', 'compartment', 'compartments', 'command_id', 'result', 'position', 'position_source', 'detail', 'firmware', 'boot_id', 'faults']));
-foreach (['classify', 'verify', 'availability'] as $o) if ($op === $o && !isset($in['source'])) $in['source'] = 'simulated';
+foreach (['classify', 'verify', 'availability', 'reading'] as $o) if ($op === $o && !isset($in['source'])) $in['source'] = 'simulated';
 try {
   $r = device_dispatch($dev, $in);
   out($r['body'] + ['http' => $r['http']], 200);

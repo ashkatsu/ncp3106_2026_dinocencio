@@ -37,6 +37,7 @@ if [ "${1:-}" = "teardown" ]; then
 fi
 
 P=0; F=0
+LIVE_R5=$(sqlx segbin_db "SELECT CONCAT((SELECT COUNT(*) FROM users),' ',(SELECT COUNT(*) FROM deposits),' ',(SELECT COUNT(*) FROM redeems))")   # live rows before the run (compared in R5)
 chk()  { if [ "$3" = "$4" ]; then P=$((P+1)); printf 'PASS %-5s %s [%s]\n' "$1" "$2" "$4"; else F=$((F+1)); printf 'FAIL %-5s %s [expected: %s | got: %s]\n' "$1" "$2" "$3" "$4"; fi; }
 has()  { case "$3" in *"$4"*) P=$((P+1)); printf 'PASS %-5s %s\n' "$1" "$2";; *) F=$((F+1)); printf 'FAIL %-5s %s [missing: %s | got: %.140s]\n' "$1" "$2" "$4" "$3";; esac; }
 hasnt(){ case "$3" in *"$4"*) F=$((F+1)); printf 'FAIL %-5s %s [unexpectedly found: %s]\n' "$1" "$2" "$4";; *) P=$((P+1)); printf 'PASS %-5s %s\n' "$1" "$2";; esac; }
@@ -324,7 +325,7 @@ chk R1 "live site: login page" 200 "$(code $LIVE/login.html)"
 chk R2 "live site: .git blocked" 403 "$(code $LIVE/.git/HEAD)"
 chk R3 "live site: SQL dump blocked" 403 "$(code $LIVE/segbin_update.sql)"
 chk R4 "live site: card list gone" 1 "$(jpost $LIVE/auth.php $JD/p1_live.jar '{"action":"cards"}' | grep -c 'Unknown request')"
-chk R5 "live DB rows untouched by tests (1 user, 0 deposits, 0 redeems)" "1 0 0" "$(sqlx segbin_db "SELECT CONCAT((SELECT COUNT(*) FROM users),' ',(SELECT COUNT(*) FROM deposits),' ',(SELECT COUNT(*) FROM redeems))")"
+chk R5 "live DB rows untouched by tests (users, deposits, redeems as before the run)" "$LIVE_R5" "$(sqlx segbin_db "SELECT CONCAT((SELECT COUNT(*) FROM users),' ',(SELECT COUNT(*) FROM deposits),' ',(SELECT COUNT(*) FROM redeems))")"
 chk R6 "live: migrations 001 and 002 applied" "applied applied" "$(sqlx segbin_db "SELECT GROUP_CONCAT(status ORDER BY version SEPARATOR ' ') FROM schema_migrations WHERE version IN ('001','002')")"
 
 echo "=== S. Integration with teammate work (IanZarceno UI redesign, origin/WebApp 2e88261)"
@@ -335,8 +336,8 @@ chk S3 "teammate app.js served and contains the sorting game + mascot" 2 "$(curl
 chk S4 "teammate app.css served" 200 "$(code $PROD/app.css)"
 chk S5 "teammate files byte-identical to origin/WebApp (app.css, app.js, index.html)" "" "$(git diff origin/WebApp -- app.css app.js index.html)"
 pg=$(curl -s -b $JD/p1_adm.jar $PROD/admin.php)
-has S6 "portal shell loads portal.css (previous shell styles)" "$pg" 'portal.css?v=2'
-has S7 "portal shell loads portal.js (view switching, 20s refresh)" "$pg" 'portal.js?v=2'
+has S6 "portal shell loads portal.css (previous shell styles)" "$pg" 'portal.css?v=3'
+has S7 "portal shell loads portal.js (view switching, 20s refresh)" "$pg" 'portal.js?v=3'
 chk S8 "portal.css and portal.js are served" "200 200" "$(code $PROD/portal.css) $(code $PROD/portal.js)"
 chk S9 "portal.js still has initial view, hash links and admin auto-refresh" 3 "$(curl -s $PROD/portal.js | grep -o -E "hashchange|dataset.refresh|viewchange" | sort -u | wc -l)"
 chk S10 "portal.css defines the shell classes the portal pages need (.side .tile .tbl .pill .toast .stage)" 6 "$(curl -s $PROD/portal.css | grep -o -E '^[[:space:]]*\.(side|tile|tbl|pill|toast|stage)\b' | tr -d ' \t' | sort -u | wc -l)"

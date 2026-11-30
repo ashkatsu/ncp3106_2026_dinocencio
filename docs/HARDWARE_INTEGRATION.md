@@ -98,7 +98,7 @@ display if you have one; act on `code` and the HTTP status.
 
 ## 5. Operations
 `event_id` (8-64 chars `[A-Za-z0-9_.:-]`, unique per event, e.g. `<boot_id>-<counter>`) is **required** for `tap`,
-`availability`, `verify`, `cancel`, `classify`. A retry of the same event must send the **same body** (same event_id) with a
+`availability`, `reading`, `verify`, `cancel`, `classify`. A retry of the same event must send the **same body** (same event_id) with a
 **new nonce**: the server then returns the stored first answer with `"duplicate":true,"replayed_event":true` and does not run
 it twice. `ack` is idempotent by `command_id`; `poll` and `heartbeat` are safe to repeat.
 
@@ -120,15 +120,28 @@ firmware detected (shown to administrators). `compartments`: lid position **from
 ```
 A tap only identifies the student. It never opens a compartment, never pays points and never logs anyone in to the website.
 
-### availability (bin controller; Phase 4 sends real fill levels)
+### reading (bin controller; Phase 4: ultrasonic fill level)
 ```json
-{"op":"availability","event_id":"a1b2c3d4-18","source":"ultrasonic","compartments":{"bio":"available","non":"full","rec":"available"}}
--> {"ok":true,"code":"availability_recorded"}
+{"op":"reading","event_id":"a1b2c3d4-18","source":"ultrasonic",
+ "compartments":{"bio":{"distance_cm":[41.2,40.9,41.0]},"non":{"distance_cm":12.5},"rec":{"error":"echo_timeout"}}}
+-> {"ok":true,"code":"reading_recorded","compartments":{"bio":{"status":"available","fill_pct":57},"non":{"status":"full","fill_pct":96},
+     "rec":{"status":"fault","fill_pct":null,"error":"sensor:echo_timeout"}}}
 ```
-Values `available | full | fault | unknown`. Physical stations: source must be `ultrasonic`. A report is valid for
-`availability_max_age_seconds` (default 300): send it at least every few minutes and immediately on change.
-**Fail closed:** a compartment that is unknown, stale, full, faulty, disabled, reported full by a student, or while any lid is
-reported open or another command is pending, is NOT opened; the session is REJECTED with `compartment_unavailable`.
+Send the **raw distance** from the sensor to the waste, in centimetres: one number or up to 10 samples (recommended: 3-5
+pings, a few ms apart). If the sensor gives no echo, send `{"error":"<short code>"}` for that compartment. The firmware does
+**not** decide full / available: the server does, with the calibration and thresholds set by an administrator:
+- fill % = (empty distance - median distance) / (empty distance - full distance). `empty` / `full` distances are per
+  compartment, measured on the real bin and entered on Stations and devices. **Not calibrated = Sensor error** (never guessed).
+- invalid samples (<= 0 cm or more than 25 % beyond the empty depth) are ignored; if half or more are invalid: Sensor error.
+- Full at `fill_full_percent` (default 90); a Full compartment becomes Available only below `fill_release_percent`
+  (default 80), so emptying must be confirmed by a valid reading. Both are settings (Points and penalties > Points settings).
+- Offline: no reading for `availability_max_age_seconds` (default 300). Send readings every 30-60 s and right after a
+  deposit, always with a new `event_id`.
+Physical stations: source must be `ultrasonic`. The older `availability` op (sending a status directly) is refused for physical
+stations (`use_reading`); it remains only for simulated stations in scripted tests.
+**Fail closed:** a compartment that is Full, Sensor error, Offline (never read / stale), disabled, or while any lid is reported
+open or another command is pending, is NOT opened; the session is REJECTED with `compartment_unavailable`. A student's full-bin
+report does **not** block or unblock a compartment (Phase 4); an administrator reviews it.
 
 ### poll (bin controller; about once per second while a session runs, every few seconds otherwise)
 ```json
@@ -328,7 +341,7 @@ sim-esp32-01` prints a credential for the simulated device.
 3. **Obstruction detection** and the local safety timeout value.
 4. **Servo / pin mapping** per compartment (then set `servo_channel`), and servo power/brown-out behaviour at boot.
 5. **RFID reader model and UID output format** (hex vs decimal, byte order), so cards are registered in the same format.
-6. **Ultrasonic sensors**: placement, "full" threshold per compartment, report interval (Phase 4).
+6. **Ultrasonic sensors** (Phase 4 server side done): sensor model and mounting, measured empty / full distance per compartment (enter on Stations and devices), report interval, behaviour with the lid open.
 7. **Network**: isolated Wi-Fi/VLAN, fixed server address, NTP availability, TLS (certificate) or documented HTTP exception.
 8. **Firmware storage of the credential** (NVS, flash encryption) and how a replacement ESP32 is provisioned.
 9. **Display/LED/buzzer** feedback per response code (busy, unavailable, out of service, completed +points).

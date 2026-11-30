@@ -184,6 +184,7 @@ form.inline + form.inline { margin-left: 6px; }
 .bin-line { --c: var(--bio); display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 14px; background: #f7faf4; border: 1px solid var(--line); border-left: 7px solid var(--c); }
 .bin-line b { flex: 1; font-size: 15px; }
 .bin-line small { color: var(--muted); display: block; font-weight: 400; }
+.bin-line .meter { display: block; height: 6px; margin-top: 5px; }
 .list { list-style: none; display: grid; gap: 2px; font-size: 14.5px; }
 .list li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
 .list li:last-child { border-bottom: 0; }

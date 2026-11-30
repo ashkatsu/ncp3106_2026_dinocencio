@@ -27,20 +27,19 @@ switch ($act) {
     catch (LedgerError $e) { go($back . '#rewards', $e->getMessage(), false); }
     go($back . '#rewards', 'Request ' . $r['reference'] . ' cancelled. ' . $r['cost'] . ' points returned.');
 
-  /* UPDATE: tell the admin a bin is full */
+  /* Full-bin report (Phase 4, lib/bins.php): recorded with the sensor reading of that moment; one pending report per student
+     and compartment. It does not change the sensor status: the administrator reviews it. */
   case 'send_alert':
-    $bin = $_POST['bin'] ?? '';
-    if (!isset(CATS[$bin])) go($back, 'Choose a bin.', false);
-    if (bin_full($pdo, $bin)) go($back, CATS[$bin]['name'] . ' bin is already reported full.', false);
-    $pdo->prepare('INSERT INTO alerts (user_id, user_name, bin) VALUES (?,?,?)')->execute([$uid, $me['full_name'], $bin]);
-    go($back, 'Admin alerted: ' . CATS[$bin]['name'] . ' bin is full.');
+    $bin = (string)($_POST['bin'] ?? '');
+    try { $r = report_submit($uid, (int)($_POST['station'] ?? 0), $bin); }
+    catch (LedgerError $e) { go($back . '#alerts', $e->getMessage(), false); }
+    go($back . '#alerts', 'Report ' . $r['reference'] . ' sent: ' . CATS[$bin]['name'] . ' compartment full. The admin will check it.');
 
-  /* cancel your own alert while it is still open (kept as a record with status 'cancelled') */
+  /* cancel your own report while it is still pending (kept as a record with status 'cancelled') */
   case 'cancel_alert':
-    $up = $pdo->prepare("UPDATE alerts SET status = 'cancelled', cancelled_at = NOW() WHERE id = ? AND user_id = ? AND status = 'open'");
-    $up->execute([(int)($_POST['id'] ?? 0), $uid]);
-    if (!$up->rowCount()) go($back, 'That alert was already emptied or does not exist.', false);
-    go($back, 'Alert cancelled. The bin is no longer marked full.');
+    try { report_cancel($uid, (int)($_POST['id'] ?? 0)); }
+    catch (LedgerError $e) { go($back . '#alerts', $e->getMessage(), false); }
+    go($back . '#alerts', 'Report cancelled.');
 
   /* Deactivate your own account. Nothing is deleted: deposits, requests, reports and points history are kept. */
   case 'delete_account':

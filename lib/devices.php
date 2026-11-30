@@ -107,8 +107,11 @@ function station_create($code, $name, $location, $simulated, $actorLabel = null)
     return tx(function ($pdo) use ($code, $name, $location, $simulated, $actorLabel) {
       $pdo->prepare('INSERT INTO stations (code, name, location, is_simulated) VALUES (?,?,?,?)')->execute([$code, $name, substr($location, 0, 150), $simulated ? 1 : 0]);
       $id = (int)$pdo->lastInsertId();
-      foreach (array_keys(CATS) as $cat)   /* servo mapping is NOT assumed: left empty until the hardware team confirms it */
-        $pdo->prepare('INSERT INTO compartments (station_id, category) VALUES (?,?)')->execute([$id, $cat]);
+      /* servo mapping is NOT assumed: left empty until the hardware team confirms it. Ultrasonic calibration likewise stays
+         empty for physical stations (measured on the real bin); simulated stations get the simulator's made-up values. */
+      foreach (array_keys(CATS) as $cat)
+        $pdo->prepare('INSERT INTO compartments (station_id, category, empty_distance_cm, full_distance_cm) VALUES (?,?,?,?)')
+            ->execute([$id, $cat, $simulated ? SIM_CALIBRATION[0] : null, $simulated ? SIM_CALIBRATION[1] : null]);
       audit_tx('station_created', 'station', $code, ['name' => $name, 'simulated' => $simulated ? 1 : 0], null, $actorLabel);
       return $id;
     });

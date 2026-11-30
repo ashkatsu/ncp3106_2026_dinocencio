@@ -51,11 +51,15 @@ const SETTINGS = [
   'classify_min_confidence'   => ['Bin: minimum classification confidence (percent)', 1, 100, false],
   'classify_max_attempts'     => ['Bin: refused classifications before a session ends', 1, 10, false],
   'availability_max_age_seconds' => ['Bin: seconds a compartment availability report stays valid', 30, 3600, false],
+  /* Phase 4: ultrasonic fill level (percent of the calibrated depth) */
+  'fill_full_percent'         => ['Bin: fill level at which a compartment counts as Full (percent)', 50, 100, false],
+  'fill_release_percent'      => ['Bin: a Full compartment is Available again below this fill level (percent, lower than Full)', 10, 99, false],
 ];
 const SETTING_DEFAULTS = ['points_bio' => '5', 'points_non' => '3', 'points_rec' => '10', 'daily_earn_cap' => '0', 'penalty_false_report' => '',
   'penalty_disposal_cheating' => '', 'redeem_pending_days' => '7', 'redeem_claim_days' => '7',
   'disposal_detect_seconds' => '60', 'disposal_open_seconds' => '20', 'disposal_deposit_seconds' => '30', 'disposal_close_seconds' => '20',
-  'classify_min_confidence' => '60', 'classify_max_attempts' => '3', 'availability_max_age_seconds' => '300'];
+  'classify_min_confidence' => '60', 'classify_max_attempts' => '3', 'availability_max_age_seconds' => '300',
+  'fill_full_percent' => '90', 'fill_release_percent' => '80'];
 
 function settings_all($fresh = false) {
   global $pdo; static $c = null;
@@ -218,21 +222,24 @@ function ledger_penalty($adminId, $uid, $type, $incident, $reason, $confirmed) {
   $amount = penalty_amount($type);
   if ($amount === null) throw new LedgerError('The amount for this penalty is not configured. Set it under Points settings first.');
   try {
-    return tx(function ($pdo) use ($uid, $type, $incident, $reason, $amount) {
-      $u = lock_user($pdo, $uid);
-      guard_sim_target($u);
-      if ($u['role'] !== 'student') throw new LedgerError('Penalties apply to student accounts only.');
-      $actual = min($amount, (int)$u['points']);
-      $ref = 'pen:' . $type . ':' . (int)$uid . ':' . sha1(strtolower($incident));
-      $id = ledger_post($pdo, $u, 'penalty', -$actual, $ref, ['requested' => $amount,
-        'reason' => PENALTY_TYPES[$type]['label'] . ' (incident ' . $incident . '): ' . $reason]);
-      audit_tx('penalty_applied', 'user', $uid, ['type' => $type, 'incident' => $incident, 'requested' => $amount, 'actual' => $actual, 'ledger_id' => $id, 'reason' => $reason]);
-      return ['requested' => $amount, 'actual' => $actual, 'balance' => (int)$u['points']];
-    });
+    return tx(fn($pdo) => ledger_penalty_in($pdo, $uid, $type, $incident, $reason, $amount));
   } catch (PDOException $e) {
     if (is_duplicate($e)) throw new LedgerError('A penalty of this type was already recorded for that incident. Nothing was changed.');
     throw $e;
   }
+}
+/* the booking itself, inside the caller's transaction (inputs already validated). Also used by the full-bin report review
+   (lib/bins.php) so the report decision and the penalty commit together. */
+function ledger_penalty_in($pdo, $uid, $type, $incident, $reason, $amount, array $auditExtra = []) {
+  $u = lock_user($pdo, $uid);
+  guard_sim_target($u);
+  if ($u['role'] !== 'student') throw new LedgerError('Penalties apply to student accounts only.');
+  $actual = min($amount, (int)$u['points']);
+  $ref = 'pen:' . $type . ':' . (int)$uid . ':' . sha1(strtolower($incident));
+  $id = ledger_post($pdo, $u, 'penalty', -$actual, $ref, ['requested' => $amount,
+    'reason' => PENALTY_TYPES[$type]['label'] . ' (incident ' . $incident . '): ' . $reason]);
+  audit_tx('penalty_applied', 'user', $uid, ['type' => $type, 'incident' => $incident, 'requested' => $amount, 'actual' => $actual, 'ledger_id' => $id, 'reason' => $reason] + $auditExtra);
+  return ['requested' => $amount, 'actual' => $actual, 'balance' => (int)$u['points'], 'ledger_id' => $id];
 }
 
 /* ---------- reversal of one ledger row (earning, penalty or adjustment), at most once ---------- */
@@ -270,6 +277,9 @@ function settings_save($in) {
     if (!preg_match('/^\d{1,6}$/', $v) || (int)$v < $min || (int)$v > $max) throw new LedgerError($label . ': enter a whole number from ' . $min . ' to ' . $max . ($empty ? ', or leave it empty' : '') . '.');
     $clean[$k] = (string)(int)$v;
   }
+  $cur = settings_all(true);
+  if ((int)($clean['fill_release_percent'] ?? $cur['fill_release_percent']) >= (int)($clean['fill_full_percent'] ?? $cur['fill_full_percent']))
+    throw new LedgerError('The "Available again below" fill level must be lower than the Full fill level.');
   return tx(function ($pdo) use ($clean) {
     $old = []; foreach (rows($pdo, 'SELECT k, v FROM settings FOR UPDATE') as $r) $old[$r['k']] = $r['v'];
     $chg = [];

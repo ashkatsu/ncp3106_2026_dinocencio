@@ -20,6 +20,7 @@ if (!$pdo->query('SELECT GET_LOCK("segbin_housekeeping", 0)')->fetchColumn()) { 
 
 $jobs = ['reward expiry' => function () { $t = 0; do { $n = redeem_expire_due(200); $t += $n; } while ($n === 200); return $t ? "$t request(s) expired and refunded" : ''; }];
 if (function_exists('disposal_housekeeping')) $jobs['disposal sessions'] = 'disposal_housekeeping';   /* Phase 3 */
+if (function_exists('bin_readings_prune')) $jobs['ultrasonic readings'] = 'bin_readings_prune';         /* Phase 4: keep 14 days */
 
 foreach ($jobs as $name => $job) {
   try { $r = $job(); if ($r !== '' && $r !== null) hk_log("$name: $r"); }

@@ -23,6 +23,9 @@ try {
     case 'station_add':
       station_create($_POST['code'] ?? '', $_POST['name'] ?? '', $_POST['location'] ?? '', false);
       go('stations.php#stations', 'Station created.');
+    case 'calibrate':   /* Phase 4: ultrasonic calibration measured on the real bin (audited) */
+      bin_calibrate($_POST['code'] ?? '', (string)($_POST['cat'] ?? ''), $_POST['empty'] ?? '', $_POST['full'] ?? '');
+      go('stations.php#stations', 'Calibration saved. The compartment stays closed until the next valid reading.');
     case 'clear_fault':
       $ok = station_clear_fault($_POST['code'] ?? '', $_POST['note'] ?? '');
       go('stations.php#stations', $ok ? 'Fault cleared.' : 'That station has no fault.');

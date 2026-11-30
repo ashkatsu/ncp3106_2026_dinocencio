@@ -40,7 +40,7 @@ function shell_open($o) {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/png" href="assets/favicon.png">
-<link rel="stylesheet" href="portal.css?v=2">
+<link rel="stylesheet" href="portal.css?v=3">
 </head>
 <body<?= !empty($o['refresh']) ? ' data-refresh="' . (int)$o['refresh'] . '"' : '' ?>>
 <?php if (dev_mode()): ?><div role="status" style="background:#f6e7b4;color:#5b4300;text-align:center;font:600 13px/1 sans-serif;padding:8px">DEVELOPMENT MODE: the bin simulator is on and simulated accounts are included in totals. Set APP_ENV=production on the real bin.</div><?php endif; ?>
@@ -79,7 +79,7 @@ function shell_close($scripts = []) {
     </div>
   </div>
 </div>
-<script src="portal.js?v=2"></script>
+<script src="portal.js?v=3"></script>
 <?php foreach ($scripts as $s): ?><?= $s ?>
 <?php endforeach; ?>
 </body></html>
@@ -128,18 +128,28 @@ function stat_tile($ic, $value, $label, $tone = '', $cls = 's3') {
   return '<div class="tile ' . h($tone) . ' ' . h($cls) . '"><span class="ico">' . icon($ic) . '</span><div><b>' . h($value) . '</b><small>' . h($label) . '</small></div></div>';
 }
 
-/* one compact row per bin (green / grey / blue) with its status. Admin rows also get the Done emptying button. */
-function bin_lines($pdo, $admin = false) {
-  $open = [];
-  foreach (rows($pdo, "SELECT * FROM alerts WHERE status = 'open' ORDER BY id") as $a) $open[$a['bin']] = $a;
-  $out = '<div class="bins3">';
-  foreach (CATS as $k => $c) {
-    $a = $open[$k] ?? null;
-    $out .= '<div class="bin-line" style="--c:' . h($c['css']) . '"><b>' . h($c['name'])
-      . '<small>' . ($a ? 'Reported by ' . h($a['user_name']) . ' &middot; ' . h(fmt_time($a['created_at'])) : 'Accepting deposits') . '</small></b>'
-      . ($a ? pill('Full', 'bad') : pill('Not full', 'ok'))
-      . ($admin ? post_btn('admin_action.php', ['act' => 'empty', 'bin' => $k], 'Done emptying', 'btn sm', '', !$a) : '')
-      . '</div>';
+/* one compact row per compartment (green / grey / blue) with the SENSOR status (Phase 4): fill level, Available / Full /
+   Sensor error / Offline and the time of the last reading. Student reports never change this. Admin rows also show the
+   number of open reports and the Done emptying button. $sim = 0/1 limits to physical / simulated stations. */
+function bin_lines($pdo, $admin = false, $sim = null) {
+  $st = bin_overview($pdo, $sim);
+  if (!$st) return '<p class="empty">No bin station is registered yet. Fill levels appear here once the bin sends ultrasonic readings.</p>';
+  $out = '';
+  foreach ($st as $s) {
+    if (count($st) > 1 || $s['sim']) $out .= '<p class="hint" style="margin:6px 0">' . h($s['code']) . ' &middot; ' . h($s['name']) . ($s['sim'] ? ' ' . pill('simulated', 'warn') : '') . '</p>';
+    $out .= '<div class="bins3">';
+    foreach (CATS as $k => $c) {
+      $m = $s['comps'][$k] ?? null;
+      if (!$m) continue;
+      $fill = $m['state'] === 'offline' || $m['fill_pct'] === null ? null : (int)$m['fill_pct'];
+      $out .= '<div class="bin-line" style="--c:' . h($c['css']) . '"><b>' . h($c['name'])
+        . '<small>' . h(reading_text($m)) . ($admin && (int)$m['reports'] ? ' &middot; ' . (int)$m['reports'] . ' open report(s)' : '') . '</small>'
+        . ($fill !== null ? '<span class="meter"><span style="width:' . $fill . '%"></span></span>' : '') . '</b>'
+        . comp_pill($m['state'])
+        . ($admin ? post_btn('admin_action.php', ['act' => 'empty', 'bin' => $k, 'station' => $s['code']], 'Done emptying', 'btn sm', 'Mark the ' . $c['name'] . ' compartment of ' . $s['code'] . ' as emptied? Its open reports are resolved; it opens again once the sensor reads it below the release level.') : '')
+        . '</div>';
+    }
+    $out .= '</div>';
   }
-  return $out . '</div>';
+  return $out;
 }

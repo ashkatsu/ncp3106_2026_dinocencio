@@ -11,7 +11,7 @@ $nCards = $one("SELECT COUNT(*) FROM cards WHERE role = 'student'" . (dev_mode()
 $nAcc   = $one("SELECT COUNT(*) FROM deposits WHERE status = 'accepted'" . sim_filter('user_id'));
 $nPend  = $one("SELECT COUNT(*) FROM redeems WHERE status = 'pending'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
 $nAppr  = $one("SELECT COUNT(*) FROM redeems WHERE status = 'approved'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
-$nOpen  = $one("SELECT COUNT(*) FROM alerts WHERE status = 'open'");
+$nOpen  = $one("SELECT COUNT(*) FROM alerts WHERE status = 'open'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
 /* approved before Phase 2, no expiry: an administrator must decide (handed out -> Mark claimed; not handed out -> refund) */
 $nLegacy = $one("SELECT COUNT(*) FROM redeems WHERE legacy = 1 AND status = 'approved' AND expires_at IS NULL" . (dev_mode() ? '' : ' AND is_simulated = 0'));
 
@@ -31,7 +31,19 @@ $prog = rows($pdo, "SELECT u.id, u.full_name, u.rfid, u.points, u.status,
   GROUP BY u.id, u.full_name, u.rfid, u.points, u.status
   ORDER BY earned DESC, u.full_name");
 
-$alerts  = rows($pdo, 'SELECT * FROM alerts ORDER BY id DESC LIMIT 100');
+/* READ: full-bin reports with the sensor reading at report time AND now (Phase 4). Simulated reports only in development. */
+$far = $_GET['ar'] ?? 'open';
+$asql = $far === 'all' ? '' : ($far === 'open' ? " AND a.status IN ('open','confirmed')" : (isset(REPORT_STATES[$far]) ? ' AND a.status = ' . $pdo->quote($far) : " AND a.status IN ('open','confirmed')"));
+$alerts = rows($pdo, 'SELECT a.*, s.code station_code, u.points u_points, rv.full_name reviewer, m.id comp_id, m.availability, m.availability_at, m.fill_pct, m.sensor_error, m.status comp_status, '
+  . fresh_sql() . ' fresh, TIMESTAMPDIFF(SECOND, m.availability_at, NOW()) age
+  FROM alerts a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN users rv ON rv.id = a.reviewed_by LEFT JOIN stations s ON s.id = a.station_id
+  LEFT JOIN compartments m ON m.station_id = a.station_id AND m.category = a.bin WHERE 1' . (dev_mode() ? '' : ' AND a.is_simulated = 0') . $asql . '
+  ORDER BY a.status = \'open\' DESC, a.id DESC LIMIT 150');
+$nearReadings = function ($a) use ($pdo) {   /* readings of that compartment from 15 min before to 15 min after the report */
+  return $a['comp_id'] ? rows($pdo, 'SELECT fill_pct, status, error, created_at FROM bin_readings WHERE compartment_id = ? AND created_at BETWEEN DATE_SUB(?, INTERVAL 15 MINUTE) AND DATE_ADD(?, INTERVAL 15 MINUTE) ORDER BY id DESC LIMIT 6',
+    [(int)$a['comp_id'], $a['created_at'], $a['created_at']]) : [];
+};
+$penAmt = penalty_amount('false_report');
 $fr = $_GET['rs'] ?? 'open';
 $rsql = ['open' => " AND r.status IN ('pending','approved')", 'all' => '', 'legacy' => " AND r.legacy = 1 AND r.status = 'approved' AND r.expires_at IS NULL"][$fr] ?? (isset(REDEEM_STATES[$fr]) ? ' AND r.status = ' . $pdo->quote($fr) : '');
 $redeems = rows($pdo, "SELECT r.*, u.full_name, (r.expires_at IS NOT NULL AND r.expires_at <= NOW()) due FROM redeems r LEFT JOIN users u ON u.id = r.user_id WHERE 1" . (dev_mode() ? '' : ' AND r.is_simulated = 0') . $rsql . "
@@ -177,22 +189,49 @@ $redeemTable = function ($list, $withUser = true) {
 </section>
 
 <!-- BINS AND ALERTS -->
-<section class="view g12 v-full" id="v-alerts" data-title="Bins and alerts" data-sub="A reported bin is blocked at the bin. Press Done emptying after you clear it.">
-  <div class="card s5"><h3>Bins</h3><?= bin_lines($pdo, true) ?></div>
-  <div class="card s7"><h3>Alert log</h3>
+<section class="view g12 v-full" id="v-alerts" data-title="Bins and alerts" data-sub="Compartments open only when their ultrasonic sensor reports Available. Student reports never change that: compare them with the readings and decide.">
+  <div class="card s12"><h3>Bins <small>sensor status: full at <?= (int)setting_int('fill_full_percent') ?>%, available again below <?= (int)setting_int('fill_release_percent') ?>%, offline after <?= (int)setting_int('availability_max_age_seconds') ?> s without a reading</small></h3><?= bin_lines($pdo, true) ?></div>
+  <div class="card s12"><h3>Full-bin reports <small>false-report penalty: <?= $penAmt === null ? 'not configured (Points and penalties > Points settings)' : $penAmt . ' points' . (setting_int('penalty_false_report') === null ? ' (development default)' : '') ?></small></h3>
+    <form class="toolbar" method="get" action="admin.php#alerts"><select class="sel" name="ar" onchange="this.form.submit()" aria-label="Filter reports">
+      <option value="open" <?= $far === 'open' ? 'selected' : '' ?>>Needs action (pending + confirmed)</option><option value="all" <?= $far === 'all' ? 'selected' : '' ?>>All reports</option>
+      <?php foreach (REPORT_STATES as $k => [$l]): ?><option value="<?= h($k) ?>" <?= $far === $k ? 'selected' : '' ?>><?= h($l) ?></option><?php endforeach; ?></select></form>
     <?php if ($alerts): ?>
     <div class="scroll"><table class="tbl">
-      <thead><tr><th>Bin</th><th>Reported by</th><th>Time</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Report</th><th>Student</th><th>Compartment</th><th>Sensor at report</th><th>Sensor now</th><th>Status</th><th>Decision</th></tr></thead>
       <tbody>
-      <?php foreach ($alerts as $a): ?>
+      <?php foreach ($alerts as $a): $now = $a['comp_id'] ? comp_status(['status' => $a['comp_status']] + $a) : null; $near = in_array($a['status'], ['open', 'confirmed', 'dismissed'], true) ? $nearReadings($a) : []; ?>
         <tr>
-          <td><?= h(CATS[$a['bin']]['name'] ?? $a['bin']) ?></td><td><?= h($a['user_name']) ?></td><td><?= h(fmt_time($a['created_at'])) ?></td><td><?= alert_pill($a['status']) ?></td>
-          <td><?= $a['status'] === 'open' ? post_btn('admin_action.php', ['act' => 'empty', 'bin' => $a['bin']], 'Done emptying') : ($a['emptied_at'] ? '<small>Emptied ' . h(fmt_time($a['emptied_at'])) . '</small>' : '') ?></td>
+          <td><b><?= h($a['reference']) ?></b><br><small><?= h(fmt_time($a['created_at'])) ?></small><?= (int)$a['is_simulated'] ? '<br><small>simulated</small>' : '' ?></td>
+          <td><?= h($a['user_name']) ?><?= $a['u_points'] !== null ? '<br><small>' . (int)$a['u_points'] . ' pts available</small>' : '' ?></td>
+          <td><?= h(CATS[$a['bin']]['name'] ?? $a['bin']) ?><br><small><?= $a['station_code'] ? h($a['station_code']) : 'no station' ?></small></td>
+          <td><?= $a['sensor_status'] ? comp_pill($a['sensor_status']) . ($a['sensor_fill_pct'] !== null ? ' ' . (int)$a['sensor_fill_pct'] . '%' : '') . ($a['sensor_reading_at'] ? '<br><small>read ' . h(fmt_time($a['sensor_reading_at'])) . '</small>' : '') : '<small>no reading</small>' ?>
+            <?php if ($near): ?><br><small>around then: <?= implode(', ', array_map(fn($x) => h(date('g:i', strtotime($x['created_at']))) . ' ' . ($x['fill_pct'] !== null ? (int)$x['fill_pct'] . '%' : h($x['error'] ?: $x['status'])), $near)) ?></small><?php endif; ?></td>
+          <td><?= $now ? comp_pill($now) . '<br><small>' . h(reading_text($a)) . '</small>' : '<small>-</small>' ?></td>
+          <td><?= report_pill($a['status']) ?><?= $a['review_note'] !== '' ? '<br><small>' . h($a['review_note']) . '</small>' : '' ?><?= $a['reviewer'] ? '<br><small>by ' . h($a['reviewer']) . ', ' . h(fmt_time($a['reviewed_at'])) . '</small>' : '' ?>
+            <?= $a['evidence'] !== '' ? '<br><small>evidence: ' . h($a['evidence']) . '</small>' : '' ?><?= $a['penalty_ledger_id'] ? '<br><small>penalty: ledger #' . (int)$a['penalty_ledger_id'] . '</small>' : '' ?></td>
+          <td><?php if ($a['status'] === 'open'): ?><?= post_btn('admin_action.php', ['act' => 'report', 'decision' => 'confirm', 'id' => $a['id']], 'Confirm full') ?><?php endif; ?>
+            <?php if (in_array($a['status'], ['open', 'confirmed'], true)): ?><?= post_btn('admin_action.php', ['act' => 'report', 'decision' => 'resolve', 'id' => $a['id'], 'note' => 'bin emptied'], 'Resolved: emptied', 'btn sm ghost') ?>
+            <details><summary class="hint">Dismiss</summary><form method="post" action="admin_action.php" class="stack">
+              <input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><input type="hidden" name="act" value="report"><input type="hidden" name="decision" value="dismiss"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+              <select class="sel" name="reason_code" required><?php foreach (DISMISS_REASONS as $k => $l): ?><option value="<?= h($k) ?>"><?= h($l) ?></option><?php endforeach; ?></select>
+              <input class="inp sm" name="note" maxlength="200" placeholder="note (optional)"><button class="btn sm ghost" type="submit">Dismiss, no deduction</button></form></details><?php endif; ?>
+            <?php if (in_array($a['status'], ['open', 'dismissed'], true)): ?>
+              <?php if ($a['sensor_status'] === 'available'): ?>
+            <details><summary class="hint">Deliberate false report&hellip;</summary><form method="post" action="admin_action.php" class="stack" onsubmit="return confirm('Deduct <?= (int)$penAmt ?> points (at most the available balance) from <?= h(addslashes($a['user_name'])) ?> for <?= h($a['reference']) ?>?')">
+              <input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><input type="hidden" name="act" value="report"><input type="hidden" name="decision" value="false_report"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+              <input class="inp sm" name="evidence" minlength="10" maxlength="500" required placeholder="supporting evidence: what you saw at the bin, when (required)">
+              <input class="inp sm" name="note" minlength="5" maxlength="200" required placeholder="documented reason (required, shown to the student)">
+              <label class="hint"><input type="checkbox" name="checked" value="1" required> I checked the bin in person; it was not full</label>
+              <label class="hint"><input type="checkbox" name="confirmed" value="1" required> The report was deliberately false, not an honest mistake</label>
+              <button class="btn sm ghost danger" type="submit"<?= $penAmt === null ? ' disabled' : '' ?>>Confirm false report<?= $penAmt !== null ? ' (&minus;' . (int)$penAmt . ')' : '' ?></button></form></details>
+              <?php else: ?><small>No penalty possible: the sensor showed <?= $a['sensor_status'] ? h(BIN_STATUS[$a['sensor_status']][0]) : 'no reading' ?> at report time.</small><?php endif; ?>
+            <?php endif; ?></td>
         </tr>
       <?php endforeach; ?>
       </tbody>
     </table></div>
-    <?php else: ?><p class="empty">No alerts. All bins are fine.</p><?php endif; ?>
+    <?php else: ?><p class="empty">No reports here.</p><?php endif; ?>
+    <p class="hint">Confirm: the report was right (no deduction). Dismiss: wrong but honest, a sensor fault, or not enough evidence (never a deduction). Deliberate false report: only after checking the bin in person, with evidence and a reason; it uses the Phase 2 penalty (capped at the balance, once per report) and is audited.</p>
   </div>
 </section>
 

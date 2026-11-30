@@ -36,6 +36,7 @@
     setInterval(() => {
       const a = document.activeElement;
       if (a && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)) return;
+      if (document.querySelector('details[open]')) return;   /* an open decision form (full-bin reports) */
       location.reload();
     }, +document.body.dataset.refresh * 1000);
   }

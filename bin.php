@@ -33,9 +33,11 @@ shell_open([
           <?php foreach ($cards as $c): ?><option value="<?= h($c['rfid']) ?>"><?= h($c['full_name']) ?> &middot; <?= h($c['rfid']) ?><?= $c['role'] === 'admin' ? ' (admin)' : '' ?><?= $c['status'] !== 'active' ? ' (disabled)' : '' ?></option><?php endforeach; ?>
           <option value="9000000999">Unknown simulated card &middot; 9000000999</option><option value="bad uid!">Malformed UID</option>
         </select><button class="btn sm light" data-op="tap" type="button">Tap</button></div></div>
-      <div class="sim-step"><label>2. ESP32: compartment availability (Phase 4 sends real fill levels)</label>
-        <div class="sim-row"><?php foreach (CATS as $k => $c): ?><select class="sel dark" data-avail="<?= h($k) ?>" aria-label="<?= h($c['name']) ?>"><option>available</option><option>full</option><option>unknown</option><option>fault</option></select><?php endforeach; ?>
-        <button class="btn sm light" data-op="availability" type="button">Report</button></div></div>
+      <div class="sim-step"><label>2. ESP32: ultrasonic readings (simulated sensor; the server applies the same thresholds as for the real bin)</label>
+        <div class="sim-row"><?php foreach (CATS as $k => $c): ?><select class="sel dark" data-fill="<?= h($k) ?>" aria-label="<?= h($c['name']) ?> fill level">
+          <option value="30"><?= h($c['name']) ?>: 30% (available)</option><option value="95">95% (full)</option><option value="85">85% (between the thresholds)</option><option value="5">5% (emptied)</option><option value="error">sensor error</option><option value="noise">noisy echoes</option></select><?php endforeach; ?>
+        <button class="btn sm light" data-op="reading" type="button">Send reading</button><button class="btn sm light" data-op="offline" type="button">Sensor goes offline</button></div>
+        <p class="hint">Full at <?= (int)setting_int('fill_full_percent') ?>%, available again below <?= (int)setting_int('fill_release_percent') ?>%, offline after <?= (int)setting_int('availability_max_age_seconds') ?> s without a reading. The simulated station uses simulated calibration values.</p></div>
       <div class="sim-step"><label for="binItem">3. Camera kiosk: classification (simulated)</label>
         <div class="sim-row"><select class="sel dark" id="binItem"><?php foreach ($items as $i): ?><option><?= h($i) ?></option><?php endforeach; ?><option>unknown widget</option></select>
         <input class="inp sm" id="binConf" type="number" min="0" max="1" step="0.01" value="0.92" aria-label="confidence"><button class="btn sm light" data-op="classify" type="button">Classify</button></div></div>
@@ -65,5 +67,5 @@ shell_open([
 </section>
 <?php shell_close([
   '<script>window.BIN = { csrf: ' . json_encode(csrf()) . ', cats: ' . json_encode($catJs) . ' };</script>',
-  '<script src="bin.js?v=3"></script>',
+  '<script src="bin.js?v=4"></script>',
 ]); ?>

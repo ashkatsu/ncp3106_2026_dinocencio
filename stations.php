@@ -9,7 +9,7 @@ disposal_housekeeping();   /* enforce overdue timeouts even if the scheduler is 
 $simSql = dev_mode() ? '' : ' AND s.is_simulated = 0';
 $stations = rows($pdo, "SELECT s.*, (SELECT reference FROM disposal_sessions WHERE active_station = s.id) active_ref,
   (SELECT state FROM disposal_sessions WHERE active_station = s.id) active_state FROM stations s WHERE 1$simSql ORDER BY s.is_simulated, s.code");
-$comps = []; foreach (rows($pdo, 'SELECT *, TIMESTAMPDIFF(SECOND, availability_at, NOW()) age FROM compartments ORDER BY station_id, id') as $c) $comps[$c['station_id']][] = $c;
+$comps = []; foreach (rows($pdo, 'SELECT m.*, ' . fresh_sql() . ' fresh, TIMESTAMPDIFF(SECOND, m.availability_at, NOW()) age FROM compartments m ORDER BY m.station_id, m.id') as $c) $comps[$c['station_id']][] = $c;
 $devices = rows($pdo, "SELECT d.*, s.code station_code, TIMESTAMPDIFF(SECOND, d.last_heartbeat_at, NOW()) hb_age FROM devices d JOIN stations s ON s.id = d.station_id WHERE 1$simSql ORDER BY s.code, d.device_type, d.device_uid");
 $review = rows($pdo, "SELECT ds.*, s.code station_code, u.full_name FROM disposal_sessions ds JOIN stations s ON s.id = ds.station_id JOIN users u ON u.id = ds.user_id WHERE ds.state = 'NEEDS_REVIEW'$simSql ORDER BY ds.id");
 $fs = preg_replace('/[^A-Z_]/', '', (string)($_GET['state'] ?? ''));
@@ -56,7 +56,7 @@ $flagList = function ($f) { $o = ''; foreach (array_filter(explode(',', (string)
   <?php else: ?><p class="empty">Nothing is waiting for review.</p><?php endif; ?></div>
 </section>
 
-<section class="view g12" id="v-stations" data-title="Stations" data-sub="One row per bin. Compartment availability fails closed: unknown, stale or full compartments are never opened.">
+<section class="view g12" id="v-stations" data-title="Stations" data-sub="One row per bin. Compartments open only when their ultrasonic sensor reports Available (fail closed: Full, Sensor error and Offline never open).">
   <?php foreach ($stations as $s): ?>
   <div class="card s6"><h3><?= h($s['code']) ?> &middot; <?= h($s['name']) ?> <small><?= (int)$s['is_simulated'] ? pill('simulated', 'warn') : pill('physical') ?> <?= $s['status'] === 'active' ? pill('active', 'ok') : pill($s['status'], 'bad') ?></small></h3>
     <div class="body">
@@ -65,8 +65,14 @@ $flagList = function ($f) { $o = ''; foreach (array_filter(explode(',', (string)
         <form method="post" action="station_action.php" class="inline"><input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><input type="hidden" name="act" value="clear_fault"><input type="hidden" name="code" value="<?= h($s['code']) ?>">
           <input class="inp sm" name="note" minlength="5" maxlength="250" required placeholder="inspection note"><button class="btn sm ghost" type="submit">Inspected: clear fault</button></form><?php endif; ?>
       <ul class="mini-list"><?php foreach ($comps[$s['id']] ?? [] as $c): ?>
-        <li style="--c:<?= h(CATS[$c['category']]['css']) ?>"><span><?= h(CATS[$c['category']]['name']) ?> <small>servo: <?= $c['servo_channel'] ? h($c['servo_channel']) : 'not confirmed' ?></small></span>
-          <em><?= h($c['availability']) ?><?= $c['availability_source'] ? ' (' . h($c['availability_source']) . ', ' . h($c['age']) . ' s ago)' : '' ?> &middot; lid <?= h($c['position']) ?></em></li><?php endforeach; ?></ul>
+        <li style="--c:<?= h(CATS[$c['category']]['css']) ?>"><span><?= h(CATS[$c['category']]['name']) ?> <small>servo: <?= $c['servo_channel'] ? h($c['servo_channel']) : 'not confirmed' ?> &middot; sensor: <?= $c['empty_distance_cm'] !== null ? 'empty ' . h((float)$c['empty_distance_cm']) . ' cm, full ' . h((float)$c['full_distance_cm']) . ' cm' : 'not calibrated' ?></small></span>
+          <em><?= comp_pill(comp_status($c)) ?> <?= h(reading_text($c)) ?><?= $c['availability_source'] ? ' (' . h($c['availability_source']) . ')' : '' ?> &middot; lid <?= h($c['position']) ?></em></li><?php endforeach; ?></ul>
+      <form method="post" action="station_action.php" class="toolbar"><input type="hidden" name="csrf" value="<?= h(csrf()) ?>"><input type="hidden" name="act" value="calibrate"><input type="hidden" name="code" value="<?= h($s['code']) ?>">
+        <select class="sel" name="cat" aria-label="Compartment"><?php foreach (CATS as $k => $cc): ?><option value="<?= h($k) ?>"><?= h($cc['name']) ?></option><?php endforeach; ?></select>
+        <input class="inp sm" name="empty" type="number" step="0.1" min="5" max="500" required placeholder="empty cm" aria-label="Distance when empty (cm)">
+        <input class="inp sm" name="full" type="number" step="0.1" min="0" max="495" required placeholder="full cm" aria-label="Distance when full (cm)">
+        <button class="btn sm ghost" type="submit">Save calibration</button></form>
+      <p class="hint">Measure on the real bin: sensor to the bottom of the empty compartment, and the distance at which it should count as 100% full. Saving waits for a new reading (Offline until then).</p>
       <?php if ((int)$s['is_simulated'] && dev_mode()): ?><p><?= (int)$s['dev_availability_bypass'] ? pill('Development availability bypass is ON', 'bad') : 'Availability bypass off.' ?>
         <?= post_btn('station_action.php', ['act' => 'bypass', 'code' => $s['code'], 'on' => (int)$s['dev_availability_bypass'] ? 0 : 1], (int)$s['dev_availability_bypass'] ? 'Turn bypass off' : 'Turn bypass on', 'btn sm ghost', 'Development only, simulated station only, audited. Continue?') ?></p><?php endif; ?>
       <p><?= post_btn('station_action.php', ['act' => 'recover', 'code' => $s['code']], 'Ask the bin to close all compartments', 'btn sm ghost', 'The firmware closes only where it is safe (obstruction check). Continue?') ?></p>

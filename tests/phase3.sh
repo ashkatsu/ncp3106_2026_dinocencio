@@ -212,9 +212,11 @@ sreq sim-esp32-01 $SB "{\"op\":\"availability\",\"event_id\":\"$(eid)\",\"source
 r=$(classify sim-kiosk-01 $SK $REF 'Plastic bottle'); has C10 "compartment reported full: refused, session REJECTED" "$r" 'availability_full'
 r=$(tap sim-esp32-01 $SB 9000000301); REF=$(jget "$r" session_ref); avail sim-esp32-01 $SB >/dev/null; sqlq "UPDATE compartments SET availability_at = NOW() - INTERVAL 1 HOUR WHERE category='rec'" >/dev/null
 r=$(classify sim-kiosk-01 $SK $REF 'Plastic bottle'); has C11 "availability older than the allowed age: refused (stale)" "$r" 'availability_stale'
-r=$(tap sim-esp32-01 $SB 9000000301); REF=$(jget "$r" session_ref); avail sim-esp32-01 $SB >/dev/null
-sqlq "INSERT INTO alerts (user_id, user_name, bin, status) VALUES (402,'Bob Real','rec','open')" >/dev/null
-r=$(classify sim-kiosk-01 $SK $REF 'Plastic bottle'); has C12 "bin reported full by a student (open alert): refused" "$r" 'reported_full'
+avail sim-esp32-01 $SB >/dev/null
+sqlq "INSERT INTO alerts (user_id, user_name, bin, status, reference) VALUES (402,'Bob Real','rec','open','FR-P3TEST01')" >/dev/null
+# Phase 4 changed this rule on purpose: a student report alone never blocks a compartment; only the sensor status does
+o=$(docker exec segbin-p3-dev php -r 'define("NO_SESSION",1); require "config.php"; echo json_encode(tx(fn($pdo) => ds_availability($pdo, ds_lock_station($pdo, (int)$argv[1]), "rec"))[1]);' "$(sqlq "SELECT id FROM stations WHERE code='SIM-01'")" 2>&1)
+has C12 "an open student report alone does NOT block the compartment (Phase 4: the sensor decides)" "$o" 'reported:simulated'
 sqlq "UPDATE alerts SET status='emptied' WHERE status='open'" >/dev/null
 r=$(sreq esp32-st01 $B1 "{\"op\":\"availability\",\"event_id\":\"$(eid)\",\"source\":\"simulated\",\"compartments\":{\"rec\":\"available\"}}"); has C13 "a physical device cannot report 'simulated' availability" "$r" '"code":"unknown_source"'
 r=$(tap sim-esp32-01 $SB 9000000301); REF=$(jget "$r" session_ref); avail sim-esp32-01 $SB >/dev/null
@@ -274,10 +276,15 @@ c=$(cmd_of "$(poll sim-esp32-01 $SB)"); ack sim-esp32-01 $SB $c done closed >/de
 chk M2 "closed without a verified deposit: EXPIRED, 0 points, no deposit row, no penalty" "EXPIRED deposit_not_verified 0 0 0" "$(sqlq "SELECT CONCAT(state,' ',end_reason,' ',points_awarded,' ',(SELECT COUNT(*) FROM deposits WHERE user_id=413),' ',(SELECT COUNT(*) FROM points_ledger WHERE user_id=413)) FROM disposal_sessions WHERE reference='$REF'")"
 
 echo "=== 18. Physical session: simulated verification refused, physical sensor recorded but not trusted"
+sqlq "UPDATE disposal_sessions SET deadline_at = NOW() - INTERVAL 1 SECOND WHERE active_user=401 AND state='AWAITING_DETECTION'" >/dev/null; hk >/dev/null   # start group H with a fresh session (no leftover from earlier groups)
 STID=$(sqlq "SELECT id FROM stations WHERE code='ST-01'"); r=$(tap esp32-st01 $B1 P3REAL01); REFA=$(jget "$r" session_ref)
 r=$(classify kiosk-st01 $K1 $REFA 'Plastic bottle' 0.95 simulated); has H1 "physical kiosk sending a simulated label: refused" "$r" '"code":"simulated_not_allowed"'
 r=$(classify kiosk-st01 $K1 $REFA 'Plastic bottle' 0.95 model); has H2 "physical kiosk sending its own label: 501 backend_inference_required (labels come from the server's inference)" "$r" '"code":"backend_inference_required"'
-avail esp32-st01 $B1 ultrasonic >/dev/null
+# Phase 4: physical stations send ultrasonic distances (op reading); the test calibration of ST-01 is made up (80 / 10 cm)
+docker exec segbin-p3-dev php -r 'define("NO_SESSION",1); require "config.php"; foreach (["bio","non","rec"] as $c) bin_calibrate("ST-01", $c, 80, 10);' >/dev/null 2>&1
+rdg(){ sreq "$1" "$2" "{\"op\":\"reading\",\"event_id\":\"$(eid)\",\"source\":\"ultrasonic\",\"compartments\":{\"bio\":{\"distance_cm\":[60,60.2,59.9]},\"non\":{\"distance_cm\":[60,60,60]},\"rec\":{\"distance_cm\":[60,60,60]}}}"; }
+r=$(avail esp32-st01 $B1 ultrasonic); has H2b "Phase 4: a physical device can no longer assert a status itself (use_reading)" "$r" '"code":"use_reading"'
+rdg esp32-st01 $B1 >/dev/null
 o=$(docker exec segbin-p3-dev php -r 'define("NO_SESSION",1); require "config.php"; echo json_encode(disposal_classify_backend((int)$argv[1], $argv[2], "Plastic bottle", 0.95));' $STID $REFA 2>&1); has H3 "server-side (backend) inference result accepted for the physical session" "$o" '"code":"open_requested"'
 c=$(cmd_of "$(poll esp32-st01 $B1)"); ack esp32-st01 $B1 $c done open limit_switch >/dev/null
 r=$(verify esp32-st01 $B1 $REFA rec simulated); has H4 "simulated verification against a PHYSICAL session: 403 simulated_not_allowed" "$r" '"code":"simulated_not_allowed"'
@@ -285,7 +292,7 @@ r=$(verify esp32-st01 $B1 $REFA rec ir_break_beam); has H5 "physical sensor even
 due $REFA; hk >/dev/null; c=$(cmd_of "$(poll esp32-st01 $B1)"); ack esp32-st01 $B1 $c done closed limit_switch >/dev/null
 chk H6 "physical session ends EXPIRED (verification not trusted), no points for the real student" "EXPIRED verification_not_trusted 0 0" "$(sqlq "SELECT CONCAT(state,' ',end_reason,' ',points_awarded,' ',(SELECT points FROM users WHERE id=401)) FROM disposal_sessions WHERE reference='$REFA'")"
 chk H7 "flag recorded for the simulated attempt; no real account has any earning" "1 0" "$(sqlq "SELECT flags LIKE '%simulated_source_on_physical%' FROM disposal_sessions WHERE reference='$REFA'") $(sqlq "SELECT COUNT(*) FROM points_ledger WHERE kind='earn' AND is_simulated=0")"
-r=$(tap esp32-st01 $B1 P3REAL01); REFB=$(jget "$r" session_ref); avail esp32-st01 $B1 ultrasonic >/dev/null
+r=$(tap esp32-st01 $B1 P3REAL01); REFB=$(jget "$r" session_ref); rdg esp32-st01 $B1 >/dev/null
 docker exec segbin-p3-dev php -r 'define("NO_SESSION",1); require "config.php"; disposal_classify_backend((int)$argv[1], $argv[2], "Plastic bottle", 0.95);' $STID $REFB >/dev/null 2>&1
 c=$(cmd_of "$(poll esp32-st01 $B1)"); ack esp32-st01 $B1 $c done open limit_switch >/dev/null; due $REFB; hk >/dev/null
 c=$(cmd_of "$(poll esp32-st01 $B1)"); r=$(ack esp32-st01 $B1 $c done unknown); has H8 "physical close acknowledged WITHOUT lid sensor evidence: not treated as closed" "$r" '"state":"NEEDS_REVIEW"'

@@ -298,7 +298,7 @@ function ds_availability($pdo, $st, $cat) {
   if (val($pdo, "SELECT 1 FROM compartments WHERE station_id = ? AND position = 'open' LIMIT 1", [(int)$st['id']])) return [false, 'a_compartment_is_reported_open', $c];
   if (val($pdo, "SELECT 1 FROM device_commands WHERE station_id = ? AND action IN ('open','close','recover') AND status IN ('queued','delivered') AND expires_at > NOW() LIMIT 1", [(int)$st['id']])) return [false, 'another_command_pending', $c];
   if ((int)$st['is_simulated'] && dev_mode() && (int)$st['dev_availability_bypass']) return [true, 'dev_bypass', $c];
-  if (bin_full($pdo, $cat)) return [false, 'reported_full', $c];
+  /* Phase 4: a student's full-bin report does NOT block or unblock a compartment; only the sensor status does */
   if ($c['availability'] !== 'available') return [false, 'availability_' . $c['availability'], $c];
   if (!(int)$c['fresh']) return [false, 'availability_stale', $c];
   $srcOk = (int)$st['is_simulated'] ? $c['availability_source'] === 'simulated' : in_array($c['availability_source'], PHYSICAL_AVAILABILITY_SOURCES, true);
@@ -306,12 +306,14 @@ function ds_availability($pdo, $st, $cat) {
   return [true, 'reported:' . $c['availability_source'], $c];
 }
 
-/* ---------- availability report (Phase 4 will send real fill levels) ---------- */
+/* ---------- direct availability report: SIMULATED stations only (scripted tests). Physical stations send ultrasonic distances
+   (op "reading", lib/bins.php) and the server computes the status; a physical device cannot assert a status itself. ---------- */
 function disposal_availability(array $dev, array $in) {
   ds_need_type($dev, 'bin_controller');
   $src = (string)($in['source'] ?? '');
   $okSrc = (int)$dev['is_simulated'] ? $src === 'simulated' : in_array($src, PHYSICAL_AVAILABILITY_SOURCES, true);
   if (!$okSrc) throw new DeviceError('unknown_source', 422, 'Availability source not accepted for this station.');
+  if (!(int)$dev['is_simulated']) throw new DeviceError('use_reading', 422, 'Physical stations send ultrasonic readings (op "reading"); the server computes the availability.');
   $rep = is_array($in['compartments'] ?? null) ? $in['compartments'] : [];
   foreach ($rep as $cat => $v) if (!isset(CATS[$cat]) || !in_array($v, ['available', 'full', 'fault', 'unknown'], true)) throw new DeviceError('bad_request', 400, 'compartments: {"bio"|"non"|"rec": "available"|"full"|"fault"|"unknown"}.');
   if (!$rep) throw new DeviceError('bad_request', 400, 'No compartments reported.');
@@ -319,7 +321,7 @@ function disposal_availability(array $dev, array $in) {
     $st = ds_lock_station($pdo, $dev['station_id']);
     ds_sweep($pdo, $st);
     foreach ($rep as $cat => $v) {
-      $pdo->prepare('UPDATE compartments SET availability = ?, availability_source = ?, availability_at = NOW() WHERE station_id = ? AND category = ?')->execute([$v, $src, (int)$st['id'], $cat]);
+      $pdo->prepare('UPDATE compartments SET availability = ?, availability_source = ?, availability_at = NOW(), fill_pct = NULL, distance_cm = NULL, sensor_error = ? WHERE station_id = ? AND category = ?')->execute([$v, $src, '', (int)$st['id'], $cat]);
       ds_log($pdo, null, (int)$st['id'], (int)$dev['id'], 'availability', $cat . '_' . $v, ['source' => $src]);
     }
     return ['code' => 'availability_recorded', 'message' => 'Recorded.'];
@@ -630,6 +632,7 @@ const DEVICE_OPS = [
   'verify'       => ['types' => ['bin_controller'], 'event' => true],
   'cancel'       => ['types' => ['bin_controller'], 'event' => true],
   'availability' => ['types' => ['bin_controller'], 'event' => true],
+  'reading'      => ['types' => ['bin_controller'], 'event' => true],   /* Phase 4: ultrasonic distances */
   'classify'     => ['types' => ['camera_kiosk'], 'event' => true],
 ];
 function device_dispatch(array $dev, array $in) {
@@ -661,6 +664,7 @@ function device_dispatch(array $dev, array $in) {
       case 'verify': $r = disposal_verify($dev, $in, $eid); break;
       case 'cancel': $r = disposal_cancel($dev, $in); break;
       case 'availability': $r = disposal_availability($dev, $in); break;
+      case 'reading': $r = disposal_reading($dev, $in); break;
       case 'classify': $r = disposal_classify($dev, $in); break;
     }
     $http = (int)($r['http'] ?? 200); unset($r['http']);

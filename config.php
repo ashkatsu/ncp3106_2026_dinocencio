@@ -72,7 +72,7 @@ try {
    The code below needs the database at SCHEMA_VERSION. If a migration is missing, or one is running / was interrupted
    (status 'started'), web requests get a maintenance page (HTTP 503) instead of failing half-way, and CLI tools stop.
    tools/migrate.php defines SKIP_SCHEMA_CHECK. A database NEWER than the code is accepted (migrations are additive). */
-const SCHEMA_VERSION = '003';
+const SCHEMA_VERSION = '004';
 function schema_state($pdo) {
   try { $r = $pdo->query("SELECT COALESCE(SUM(version = '" . SCHEMA_VERSION . "' AND status = 'applied'), 0) ok, COALESCE(SUM(status <> 'applied'), 0) busy FROM schema_migrations")->fetch(); }
   catch (PDOException $e) { return 'missing'; }
@@ -180,13 +180,6 @@ function go($page, $msg, $ok = true) {
   exit;
 }
 
-/* a bin counts as full while it has an open alert */
-function bin_full($pdo, $bin) {
-  $s = $pdo->prepare("SELECT 1 FROM alerts WHERE bin = ? AND status = 'open' LIMIT 1");
-  $s->execute([$bin]);
-  return (bool)$s->fetch();
-}
-
 function fmt_time($ts) { return $ts ? date('M j, g:i A', strtotime($ts)) : ''; }
 
 function pill($text, $kind = '') { return '<span class="pill ' . h($kind) . '">' . h($text) . '</span>'; }
@@ -195,7 +188,6 @@ function dep_pill($s) {
   return pill(...($m[$s] ?? [$s, '']));
 }
 function red_pill($s) { return pill(...(REDEEM_STATES[$s] ?? [$s, ''])); }
-function alert_pill($s) { return $s === 'open' ? pill('Open: bin full', 'bad') : ($s === 'cancelled' ? pill('Cancelled') : pill('Emptied', 'ok')); }
 
 /* ---------- progress helpers (dashboards) ---------- */
 function initials($name) {
@@ -225,24 +217,9 @@ function post_btn($action, $fields, $label, $cls = 'btn sm', $confirm = '', $dis
     . '<button class="' . h($cls) . '"' . ($disabled ? ' disabled' : '') . '>' . h($label) . '</button></form>';
 }
 
-/* the three bin tiles (green / grey / blue) used on both dashboards */
-function bin_tiles($pdo, $admin = false) {
-  $open = [];
-  foreach (rows($pdo, "SELECT * FROM alerts WHERE status = 'open'") as $a) $open[$a['bin']] = $a;
-  $out = '';
-  foreach (CATS as $k => $c) {
-    $a = $open[$k] ?? null;
-    $out .= '<div class="card bin-tile" style="--c:' . h($c['css']) . '"><h3>' . h($c['name']) . '</h3>'
-      . ($a ? pill('Full', 'bad') : pill('Not full', 'ok'))
-      . '<p>' . ($a ? 'Reported by ' . h($a['user_name']) . ' on ' . h(fmt_time($a['created_at'])) : 'Accepting deposits.') . '</p>'
-      . ($admin ? post_btn('admin_action.php', ['act' => 'empty', 'bin' => $k], 'Done emptying', 'btn sm', '', !$a) : '')
-      . '</div>';
-  }
-  return $out;
-}
-
 require_once __DIR__ . '/lib/security.php';
 require_once __DIR__ . '/lib/ledger.php';
 require_once __DIR__ . '/lib/rewards.php';
 require_once __DIR__ . '/lib/devices.php';    /* Phase 3: device registry + request authentication */
 require_once __DIR__ . '/lib/disposal.php';   /* Phase 3: disposal sessions, command queue, verification, earning */
+require_once __DIR__ . '/lib/bins.php';       /* Phase 4: ultrasonic fill levels, full-bin reports */

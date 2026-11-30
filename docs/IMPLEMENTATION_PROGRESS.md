@@ -9,7 +9,7 @@ Guides: `docs/PHASE1_SECURITY.md` (Phase 1), `docs/PHASE2_POINTS.md` (Phase 2, d
 | 1 Security and foundation | **Complete.** |
 | 2 Points and rewards | **Finalized (2026-12-01), local checkpoint commit.** Accepted conditionally: not verified in a real browser, on XAMPP, or on the group member's laptop. |
 | 3 Smart bin backend | **Implemented and tested in software** (branch `phase-3-smart-bin-backend`, local commit, not pushed/merged). No hardware connected; real students cannot earn from the bin yet. |
-| 4 Ultrasonic and reporting | Not started |
+| 4 Ultrasonic and reporting | **Implemented and tested in software** (branch `phase-4-ultrasonic-reports`, local commit, not pushed/merged). No sensor connected; firmware unchanged; physical compartments uncalibrated. Guide: `docs/PHASE4_ULTRASONIC_REPORTS.md`. |
 | 5 AI and kiosk | Not started |
 | 6 Simulation and QA | Not started |
 | 7 Physical integration | Not started. Hardware-dependent. Nothing is claimed as working. AI detection and hardware were NOT tested. |
@@ -204,3 +204,22 @@ a DB migrated only to 002 (tools correctly refused); the test now uses the Phase
 - `DEVICE_CRED_KEY` in `.env` is a single master secret for all device credentials; a leaked `.env` means rotating everything.
 - Server-side inference for production classification (Phase 5) and fill-level computation (Phase 4) are not implemented.
 - Simulator UI and the new admin page were exercised over HTTP, not clicked in a real browser.
+
+## Phase 4: ultrasonic monitoring and full-bin reports (2026-12-01, software only)
+Guide: `docs/PHASE4_ULTRASONIC_REPORTS.md`. Device op `reading`: `docs/HARDWARE_INTEGRATION.md`.
+- Live: backup `segbin-20261201-030237.sql` (8 triggers, complete) taken first, then migration 004 applied (additive). The
+  one open alert became pending report `FR-L000001`; 3 users, 0 points unchanged; reconcile consistent; SIM-01 got the
+  simulator's calibration through `seed-sim`. No image rebuilt or pulled, no volume touched.
+- Intentional rule change: a student report no longer blocks a compartment (Phase 3 test C12 changed accordingly); a physical
+  device can no longer send a status directly (`use_reading`; Phase 3 group H now sends readings).
+
+| Suite | Result |
+|---|---|
+| `bash tests/phase4.sh run` | **134 passed, 0 failed** (first run 133/1: I10c expected the reason "stale" but the compartment was Full before it went stale; refusal itself correct, check loosened to the refusal code) |
+| `bash tests/phase3.sh run` | **192 passed, 0 failed** (first run 189/3: group H reused an earlier session close to its 60 s detect deadline, made visible by the extra calibration step; group H now starts from a fresh session. Isolated rerun of group H: 21/21) |
+| `bash tests/phase1.sh setup && run` | **228 passed, 0 failed** (R5 hard-coded "1 live user", the live DB has 3 since before Phase 4: now compared with the count at the start; asset versions v=3) |
+| `bash tests/phase2.sh run` | **264 passed, 0 failed** (asset version v=3) |
+| `P2_REF=c8f27b9 P3_REF=78830c3 bash tests/rollback.sh run` | **34 passed, 0 failed** (new group D: Phase 3 code on the 004 schema and back) |
+| `bash tests/scheduler.sh run` | **15 passed, 0 failed** |
+
+Not tested: real ultrasonic sensor / ESP32 / bin (nothing physical was connected), real browser clicks (HTTP requests only), XAMPP.

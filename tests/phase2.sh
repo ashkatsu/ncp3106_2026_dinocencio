@@ -468,7 +468,7 @@ chk Z5 "no deposit for a real account was created by any test" 0 "$(sqlq "SELECT
 home=$(curl -s $PROD/index.html); pg=$(page $JA $PROD/admin.php)
 chk Z6 "teammate public-home files byte-identical to origin/WebApp (index.html, app.css, app.js)" "" "$(git diff origin/WebApp -- index.html app.css app.js)"
 hasnt Z7 "public home does not load portal assets" "$home" "portal.css"
-has Z8 "portal loads portal.css/portal.js (not the public app.css)" "$pg" 'portal.css?v=2'; hasnt Z8b "portal does not load app.css" "$pg" 'href="app.css'
+has Z8 "portal loads portal.css/portal.js (not the public app.css)" "$pg" 'portal.css?v=3'; hasnt Z8b "portal does not load app.css" "$pg" 'href="app.css'
 for p in lib/ledger.php lib/rewards.php tools/expire_redemptions.php tools/reconcile.php tools/seed_dev_rewards.php tools/create_app_db_user.php migrations/002_phase2_points_rewards.sql tests/phase2.sh docs/PHASE2_POINTS.md \
          ncp3106_2026_dinocencio/ ncp3106_2026_dinocencio/index.php ncp3106_2026_dinocencio/auth.php ncp3106_2026_dinocencio/delete.php ncp3106_2026_dinocencio/connection.php; do
   chk Z9 "403 for new/internal file /$p" 403 "$(code "$PROD/$p")"; done

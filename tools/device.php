@@ -70,6 +70,8 @@ try {
     case 'seed-sim':
       if (!dev_mode()) { say('Refused: simulated stations exist only in development mode (APP_ENV=development).'); exit(1); }
       if (!station_by_code($pdo, 'SIM-01')) station_create('SIM-01', 'Simulated bin (development)', 'Bin simulator', true, 'cli');
+      /* Phase 4: simulated stations created before migration 004 get the simulator's calibration (never a physical station) */
+      $pdo->prepare('UPDATE compartments m JOIN stations s ON s.id = m.station_id SET m.empty_distance_cm = ?, m.full_distance_cm = ? WHERE s.is_simulated = 1 AND m.empty_distance_cm IS NULL')->execute(SIM_CALIBRATION);
       foreach (['bin_controller' => ['sim-esp32-01', 'Simulated ESP32'], 'camera_kiosk' => ['sim-kiosk-01', 'Simulated camera kiosk']] as $t => [$uid, $name]) {
         if (!val($pdo, 'SELECT 1 FROM devices WHERE device_uid = ?', [$uid])) device_create('SIM-01', $t, $name, $uid, 'cli');
         if (device_master_key() !== null && !(int)val($pdo, 'SELECT cred_version FROM devices WHERE device_uid = ?', [$uid])) device_issue_credential($uid, 'cli');
