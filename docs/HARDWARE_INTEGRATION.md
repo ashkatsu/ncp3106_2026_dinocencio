@@ -190,6 +190,7 @@ accepted ONLY for simulated devices / stations / sessions in development mode. A
 item list in `items.php`/`config.php` and the class names `biodegradable`, `non-biodegradable`, `recyclable`); unknown,
 low-confidence (< `classify_min_confidence`, default 60 %) and ambiguous results (a different category within 15 points) are
 refused; after `classify_max_attempts` (3) refusals the session is REJECTED. One accepted item per session.
+Phase 5: the camera kiosk does not use this op. It is a paired browser screen (`kiosk.php`) that sends frames to `kiosk_api.php`; the server runs the model and calls `disposal_classify_backend()` after 3 stable single-item frames (`docs/PHASE5_AI_KIOSK.md`).
 
 ## 6. RFID UID rules
 - Normalisation (server side, `normalize_uid()`): upper-case; spaces, `:` and `-` removed; then 4 to 32 letters/digits, else
@@ -345,4 +346,4 @@ sim-esp32-01` prints a credential for the simulated device.
 7. **Network**: isolated Wi-Fi/VLAN, fixed server address, NTP availability, TLS (certificate) or documented HTTP exception.
 8. **Firmware storage of the credential** (NVS, flash encryption) and how a replacement ESP32 is provisioned.
 9. **Display/LED/buzzer** feedback per response code (busy, unavailable, out of service, completed +points).
-10. Camera kiosk hardware and how it is paired with its station (Phase 5).
+10. Camera kiosk hardware (a PC/tablet with a browser and the Iriun phone camera). Pairing is implemented in Phase 5: an administrator pairs the kiosk screen with its station's `camera_kiosk` device on `kiosk.php` (`docs/PHASE5_AI_KIOSK.md`). Still open: the kiosk PC itself, its mounting/lighting, and HTTPS if the kiosk is not the server PC (browsers allow the camera only on localhost or HTTPS).

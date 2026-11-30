@@ -10,7 +10,7 @@ Guides: `docs/PHASE1_SECURITY.md` (Phase 1), `docs/PHASE2_POINTS.md` (Phase 2, d
 | 2 Points and rewards | **Finalized (2026-12-01), local checkpoint commit.** Accepted conditionally: not verified in a real browser, on XAMPP, or on the group member's laptop. |
 | 3 Smart bin backend | **Implemented and tested in software** (branch `phase-3-smart-bin-backend`, local commit, not pushed/merged). No hardware connected; real students cannot earn from the bin yet. |
 | 4 Ultrasonic and reporting | **Implemented and tested in software** (branch `phase-4-ultrasonic-reports`, local commit, not pushed/merged). No sensor connected; firmware unchanged; physical compartments uncalibrated. Guide: `docs/PHASE4_ULTRASONIC_REPORTS.md`. |
-| 5 AI and kiosk | Not started |
+| 5 AI and kiosk | **Implemented and tested with the real inference server and model** (branch `phase-5-ai-kiosk`, local commit, not pushed/merged). Live Iriun feed NOT verified in a browser (no browser control here). Guide: `docs/PHASE5_AI_KIOSK.md`. |
 | 6 Simulation and QA | Not started |
 | 7 Physical integration | Not started. Hardware-dependent. Nothing is claimed as working. AI detection and hardware were NOT tested. |
 
@@ -223,3 +223,26 @@ Guide: `docs/PHASE4_ULTRASONIC_REPORTS.md`. Device op `reading`: `docs/HARDWARE_
 | `bash tests/scheduler.sh run` | **15 passed, 0 failed** |
 
 Not tested: real ultrasonic sensor / ESP32 / bin (nothing physical was connected), real browser clicks (HTTP requests only), XAMPP.
+
+## Phase 5: AI detection and camera kiosk (2026-12-01)
+Guide: `docs/PHASE5_AI_KIOSK.md`. No migration, no image rebuilt or pulled, no retraining, no volume touched; live DB only read.
+- Real Roboflow output verified on the running GPU inference server: object detection, classes `biodegradable`,
+  `non-biodegradable`, `recyclable` (mapped by the existing `CLASS_LABELS`). Can -> 1 x recyclable 0.93; can + mug -> 2 items;
+  street scene -> none.
+- Kiosk (`kiosk.php`/`kiosk.js`/`kiosk_api.php`/`lib/kiosk.php`): admin-paired screen without credential or login; detection
+  starts after the RFID tap, server-side inference and stability (3 consecutive single-item frames >= 60 %), then the existing
+  `disposal_classify_backend()` (availability + open command). Detection stops on acceptance, resets after the outcome.
+- `infer_api.php` now uses the shared `inference_run()` in `inference_config.php` (same behaviour, Phase 1 G-tests pass).
+
+| Suite | Result |
+|---|---|
+| `bash tests/phase5.sh run` | **98 passed, 0 failed** (first run 96/2: W8b/C1b found a real defect: the "stop detecting" flag was lost in a PHP array union on the accepted/refused answers; fixed) |
+| `bash tests/phase1.sh setup && run` | **228 passed, 0 failed** |
+| `bash tests/phase3.sh run` | **192 passed, 0 failed** |
+| `bash tests/phase4.sh run` | **134 passed, 0 failed** |
+Not re-run: `phase2.sh`, `rollback.sh`, `scheduler.sh` (points, rewards, rollback and scheduler code unchanged).
+
+Not tested / blockers: the **live Iriun webcam feed through a browser** (frames were posted exactly as `kiosk.js` posts them,
+from real photos); a real ESP32/RFID reader/servo; HTTPS for a kiosk on another PC. Real students still cannot earn (no
+trusted physical verification). Known limitation: items the model boxes separately are refused as "multiple" even when they
+belong together (a cup on its saucer: 0.86 + 0.54), conservative by design.

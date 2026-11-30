@@ -13,6 +13,7 @@ shell_open([
     ['link', 'Dashboard', 'home', $dash],
     ...(dev_mode() ? [['link', 'Bin simulator', 'bin', 'bin.php']] : []),
     ['cam', 'Camera', 'camera'],
+    ['link', 'Camera kiosk', 'camera', 'kiosk.php'],
     ['link', 'Public home', 'leaf', 'index.html'],
   ],
 ]);
