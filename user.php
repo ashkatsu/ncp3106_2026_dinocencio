@@ -11,12 +11,12 @@ $pts = (int)$me['points'];
 $myRed = rows($pdo, 'SELECT * FROM redeems WHERE user_id = ? ORDER BY id DESC', [$uid]);
 $myAl  = rows($pdo, 'SELECT * FROM alerts WHERE user_id = ? ORDER BY id DESC', [$uid]);
 $myDep = rows($pdo, 'SELECT * FROM deposits WHERE user_id = ? ORDER BY id DESC LIMIT 100', [$uid]);
-$agg = rows($pdo, "SELECT COUNT(*) total, COALESCE(SUM(status = 'accepted'), 0) ok, COALESCE(SUM(points), 0) earned,
+$agg = rows($pdo, "SELECT COUNT(*) total, COALESCE(SUM(status = 'accepted'), 0) ok, COALESCE(SUM(status = 'wrong'), 0) wrong, COALESCE(SUM(points), 0) earned,
   COALESCE(SUM(status = 'accepted' AND actual = 'bio'), 0) bio,
   COALESCE(SUM(status = 'accepted' AND actual = 'non'), 0) non,
   COALESCE(SUM(status = 'accepted' AND actual = 'rec'), 0) rec
   FROM deposits WHERE user_id = ?", [$uid])[0];
-$acc = $agg['total'] ? (int)round($agg['ok'] / $agg['total'] * 100) : 0;
+$acc = ($agg['ok'] + $agg['wrong']) ? (int)round($agg['ok'] / ($agg['ok'] + $agg['wrong']) * 100) : 0;   /* a full bin (blocked) is not the student's mistake */
 $nx = next_reward($pts);
 $pend = count(array_filter($myRed, fn($r) => $r['status'] === 'pending'));
 $openMine = count(array_filter($myAl, fn($a) => $a['status'] === 'open'));
@@ -32,8 +32,6 @@ shell_open([
     ['history', 'My deposits', 'list'],
     ['guide', 'Item guide', 'book'],
     ['account', 'Account', 'user'],
-    ['link', 'Bin simulator', 'bin', 'bin.php'],
-    ['link', 'Camera', 'camera', 'camera.php'],
     ['link', 'Public home', 'leaf', 'index.html'],
   ],
 ]);

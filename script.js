@@ -106,9 +106,8 @@ if ($('#loginForm')) {
     i.type = hide ? 'password' : 'text'; b.textContent = hide ? 'Show' : 'Hide';
   }));
 
-  const card = $('#rfidCard'), cardNum = $('#rfidShow');
-  const setCard = v => { cardNum.textContent = (v + '0000000000').slice(0, 10); };
-  $('#rr').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, ''); setCard(e.target.value); });
+  /* activation code field: capitals, digits and dashes only */
+  $('#rr').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); });
 
   const check = (input, msg) => {
     const f = input.closest('.field'), bad = !!msg;
@@ -136,29 +135,6 @@ if ($('#loginForm')) {
 
   const showNote = (msg, bad) => { note.textContent = msg; note.classList.toggle('bad', !!bad); note.hidden = false; };
 
-  /* The 4 Segbin cards and whether each already has an account */
-  let cards = [], tapIdx = 0;
-  const loadCards = async () => {
-    const r = await send({ action: 'cards' });
-    cards = r.ok ? r.cards : [];
-    $('#cardList').innerHTML = cards.map(c =>
-      `<li><b>${c.rfid}</b><span>${c.label}</span><em class="${c.taken ? 'taken' : ''}">${c.taken ? 'Registered' : 'Available'}</em></li>`).join('');
-    return r;
-  };
-  loadCards();
-
-  /* "Simulate tap" picks the next card that has no account yet */
-  $('#tapBtn').addEventListener('click', async () => {
-    const r = await loadCards();
-    if (!r.ok) return showNote(r.message, true);
-    const free = cards.filter(c => !c.taken);
-    if (!free.length) return showNote('All 4 cards already have accounts.', true);
-    const id = free[tapIdx++ % free.length].rfid;
-    $('#rr').value = id; setCard(id);
-    card.classList.remove('tapped'); void card.offsetWidth; card.classList.add('tapped');
-    setTimeout(() => card.classList.remove('tapped'), 1200);
-  });
-
   const handle = (form, rules, build, done) => form.addEventListener('submit', async e => {
     e.preventDefault();
     const results = rules.map(([el, fn]) => check($(el), fn($(el).value.trim())));
@@ -173,20 +149,20 @@ if ($('#loginForm')) {
   });
 
   handle($('#loginForm'), [
-    ['#lid', v => (/^\d{10}$/.test(v) || emailOk(v)) ? '' : 'Enter a 10-digit RFID number or a valid email.'],
+    ['#lid', v => (/^[0-9A-Za-z:-]{4,32}$/.test(v) || emailOk(v)) ? '' : 'Enter your email or RFID number.'],
     ['#lpw', v => v ? '' : 'Enter your password.']
   ], () => ({ action: 'login', id: $('#lid').value.trim(), password: $('#lpw').value }));
 
   handle($('#regForm'), [
     ['#rn', v => v.length >= 2 ? '' : 'Enter your full name.'],
-    ['#rr', v => /^\d{10}$/.test(v) ? '' : 'RFID numbers have 10 digits. Tap your card or type it in.'],
+    ['#rr', v => v.replace(/-/g, '').length === 12 ? '' : 'Enter the 12-character activation code from your administrator.'],
     ['#re', v => emailOk(v) ? '' : 'Enter a valid email address.'],
-    ['#rp', v => v.length >= 6 ? '' : 'Use at least 6 characters.']
-  ], () => ({ action: 'register', name: $('#rn').value.trim(), rfid: $('#rr').value.trim(), email: $('#re').value.trim(), password: $('#rp').value }),
-  /* after registering, jump to the Log in tab with the RFID filled in */
+    ['#rp', v => v.length >= 8 ? '' : 'Use at least 8 characters.']
+  ], () => ({ action: 'register', name: $('#rn').value.trim(), code: $('#rr').value.trim(), email: $('#re').value.trim(), password: $('#rp').value }),
+  /* after registering, jump to the Log in tab with the email filled in */
   res => setTimeout(() => {
-    const id = $('#rr').value;
-    $('#regForm').reset(); setCard(''); loadCards();
+    const id = $('#re').value.trim();
+    $('#regForm').reset();
     show('login'); $('#lid').value = id;
     showNote(res.message, false);
   }, 1200));

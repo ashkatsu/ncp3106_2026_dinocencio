@@ -1,4 +1,26 @@
-# Never serve environment files, which hold the Roboflow API key.
-<FilesMatch "^\.env">
+# Segbin: nothing private is ever served over HTTP. Verified by tests/phase1.sh (real HTTP requests).
+Options -Indexes
+
+# dot-files: .env, .gitignore, .dockerignore, .env.example ...
+<FilesMatch "^\.">
   Require all denied
 </FilesMatch>
+
+# SQL dumps and migrations, notes, docker/config files, scripts, archives, logs, backups
+<FilesMatch "(?i)(\.(sql|md|yml|yaml|log|bak|backup|dist|example|sh|ps1|lock|ini|conf|dump|gz|zip|tar|swp|orig)|^Dockerfile.*|^docker-compose.*)$">
+  Require all denied
+</FilesMatch>
+
+# PHP files that are only ever included by other files (never opened directly)
+<FilesMatch "^(config|layout|inference_config|items)\.php$">
+  Require all denied
+</FilesMatch>
+
+# internal folders (also protected by their own .htaccess) and the repository itself
+RedirectMatch 403 (?i)(^|/)(\.git|\.vscode|backups|segbin_backups|lib|tools|docs|tests|migrations)(/|$)
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "same-origin"
+</IfModule>

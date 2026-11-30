@@ -1,50 +1,55 @@
 <?php
-/* The bin talks to this file: the ESP32 in the real build, bin.php (simulator) for now.
+/* Bin API. PHASE 1 STATE:
 
-   GET  bin_api.php?status=1
-        -> {"ok":true,"full":{"bio":false,"non":true,"rec":false},"recent":[...]}
-        The ESP32 can poll this to know which bins are full.
+   * HARDWARE (ESP32): DISABLED. The old shared-key "tap"/"deposit" calls let anyone who knew the key award points to any account,
+     so they were removed. Hardware requests fail closed (HTTP 503) until the authenticated disposal-session backend (Phase 3)
+     exists. Nothing here accepts a key, and no hardware secret is stored in this file or sent to a browser.
+   * SIMULATOR (bin.php): kept for development. It works ONLY for a logged-in administrator, only when APP_ENV=development, with
+     a CSRF token, and only for SIMULATED accounts (users.is_simulated = 1). It can never touch a real student's points.
 
-   POST bin_api.php  (JSON body, always include "key": BIN_KEY from config.php)
-        The ESP32 sends BIN_KEY and no "source" (or "source":"hardware"). The browser simulator (bin.php) sends
-        "source":"simulator" with sim_key(), and may only use simulated cards. See docs/HARDWARE_INTEGRATION.md.
-        {"action":"tap",     "rfid":"2000000001"}
-        {"action":"deposit", "rfid":"2000000001", "chosen":"rec", "actual":"rec"}   <- "actual" = category the camera detected
-        {"action":"deposit", "rfid":"2000000001", "chosen":"rec", "item":"Plastic bottle"}   <- simulator sends the item name instead
-
-   The deposit reply tells the bin what to do:
-        "led":    colour for the LED (hex) when the deposit is correct, otherwise null
-        "buzzer": true when the camera sees an item whose bin is reported full (do not deposit)
-*/
+   GET  bin_api.php?status=1   -> {"ok":true,"full":{"bio":false,...}}   (administrators in development mode also get "recent")
+   POST bin_api.php  {"action":"tap","rfid":"..."} | {"action":"deposit","rfid":"...","chosen":"rec","item":"Plastic bottle"}
+        header X-CSRF-Token: the page's token */
 require __DIR__ . '/config.php';
 header('Content-Type: application/json');
+header('Cache-Control: no-store');
 
 function out($arr) { echo json_encode($arr); exit; }
 function fail($status, $message, $buzzer = false) { out(['ok' => false, 'status' => $status, 'led' => null, 'buzzer' => $buzzer, 'message' => $message]); }
 
-/* READ: bin status for the ESP32 and the simulator */
-if (isset($_GET['status'])) {
+$admin = current_user();
+$admin = ($admin && $admin['role'] === 'admin') ? $admin : null;
+
+/* READ: which bins are reported full. No names or other personal data. */
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+  if (!isset($_GET['status'])) { http_response_code(400); fail('unknown', 'Unknown request.'); }
   $full = [];
   foreach (CATS as $k => $c) $full[$k] = bin_full($pdo, $k);
-  $recent = rows($pdo, 'SELECT d.item, d.status, d.points, u.full_name FROM deposits d JOIN users u ON u.id = d.user_id ORDER BY d.id DESC LIMIT 6');
-  out(['ok' => true, 'full' => $full, 'recent' => $recent]);
+  $res = ['ok' => true, 'full' => $full];
+  if ($admin && dev_mode())
+    $res['recent'] = rows($pdo, 'SELECT d.item, d.status, d.points, u.full_name FROM deposits d JOIN users u ON u.id = d.user_id WHERE u.is_simulated = 1 ORDER BY d.id DESC LIMIT 6');
+  out($res);
 }
 
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); fail('unknown', 'Method not allowed.'); }
+
+/* Everything that changes data: simulator only (administrator + development mode). Anything else is a hardware request and is refused. */
+if (!$admin || !dev_mode()) {
+  http_response_code(503);
+  fail('disabled', 'Hardware endpoints are disabled until the authenticated disposal-session backend is installed. The simulator is for administrators in development mode only.');
+}
+if (!hash_equals(csrf(), $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) { http_response_code(403); fail('denied', 'Invalid request.'); }
+session_write_close();
+
 $d = json_decode(file_get_contents('php://input'), true) ?: [];
-/* "source" tells simulated traffic (bin.php) apart from the real ESP32. The ESP32 may omit it. */
-$source = ($d['source'] ?? 'hardware') === 'simulator' ? 'simulator' : 'hardware';
-if ($source === 'simulator' && !dev_mode()) { http_response_code(403); fail('denied', 'The simulator is disabled in production.'); }
-if (!hash_equals($source === 'simulator' ? sim_key() : BIN_KEY, (string)($d['key'] ?? ''))) { http_response_code(403); fail('denied', 'Bad bin key.'); }
-
 $action = $d['action'] ?? '';
-$rfid = trim($d['rfid'] ?? '');
+$rfid = normalize_uid($d['rfid'] ?? '') ?? '';
 $user = rows($pdo, 'SELECT * FROM users WHERE rfid = ?', [$rfid])[0] ?? null;
-if ($source === 'hardware' && is_dev_rfid($rfid)) fail('unknown', 'Simulated cards cannot be used on the real bin.');
-if ($source === 'simulator' && $user && !is_dev_rfid($rfid)) fail('unknown', 'The simulator only accepts simulated cards.');
+/* simulated accounts only: real balances are never reachable from here */
+if ($user && !(int)$user['is_simulated']) fail('unknown', 'The simulator only accepts simulated cards.');
 
-/* the RFID reader read a card */
 function check_user($user) {
-  if (!$user) fail('unknown', 'Card not registered. Register it on the login page first.');
+  if (!$user) fail('unknown', 'Card not registered. Create the account with an activation code first.');
   if ($user['status'] !== 'active') fail('unknown', 'This account is disabled.');
   if ($user['role'] !== 'student') fail('unknown', 'Admin cards cannot make deposits. Use a student card.');
 }
@@ -58,12 +63,10 @@ if ($action === 'deposit') {
   check_user($user);
   $chosen = $d['chosen'] ?? '';
 
-  /* what the camera saw: an item name (simulator) or a detected category (ESP32 + camera) */
+  /* the simulator sends an item name; the category comes from the server's own list, never from the browser */
   $item = null; $actual = null;
   if (!empty($d['item'])) {
     foreach (ITEMS as $i) if ($i[0] === $d['item']) { $item = $i[0]; $actual = $i[1]; $why = $i[2]; }
-  } elseif (isset(CATS[$d['actual'] ?? ''])) {
-    $actual = $d['actual']; $item = CATS[$actual]['name'] . ' item'; $why = 'Correct bin.';
   }
   if (!$actual || !isset(CATS[$chosen])) fail('unknown', 'Item or compartment not recognised.');
 
@@ -74,7 +77,7 @@ if ($action === 'deposit') {
   else { $status = 'accepted'; $pts = CATS[$actual]['points']; }
 
   $pdo->beginTransaction();
-  if ($pts) $pdo->prepare('UPDATE users SET points = points + ? WHERE id = ?')->execute([$pts, $uid]);
+  if ($pts) $pdo->prepare('UPDATE users SET points = points + ? WHERE id = ? AND is_simulated = 1')->execute([$pts, $uid]);
   $pdo->prepare('INSERT INTO deposits (user_id, item, chosen, actual, status, points) VALUES (?,?,?,?,?,?)')->execute([$uid, $item, $chosen, $actual, $status, $pts]);
   $balance = (int)$pdo->query('SELECT points FROM users WHERE id = ' . $uid)->fetchColumn();
   $pdo->commit();

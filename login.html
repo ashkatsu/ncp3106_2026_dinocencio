@@ -28,18 +28,18 @@
       <h1>Your points, one tap away.</h1>
       <p>Log in with your RFID number or email to see your deposit history and claim rewards.</p>
       <div class="rfid" id="rfidCard" aria-hidden="true"><span>Segbin ID</span><b id="rfidShow">0000000000</b></div>
-      <ul class="cardlist" id="cardList" aria-label="Segbin cards"></ul>
+      
     </section>
 
     <section class="auth-form-side">
       <div class="panel">
         <div class="tabs" role="tablist">
           <button class="tab" role="tab" id="tabLogin" aria-selected="true" aria-controls="loginForm">Log in</button>
-          <button class="tab" role="tab" id="tabReg" aria-selected="false" aria-controls="regForm">Register RFID</button>
+          <button class="tab" role="tab" id="tabReg" aria-selected="false" aria-controls="regForm">Create account</button>
         </div>
 
         <form id="loginForm" novalidate>
-          <div class="field"><label for="lid">Email or RFID number</label><input id="lid" autocomplete="username" placeholder="0014829304 or juan@school.edu"><p class="err"></p></div>
+          <div class="field"><label for="lid">Email or RFID number</label><input id="lid" autocomplete="username" placeholder="juan@school.edu or your RFID number"><p class="err"></p></div>
           <div class="field"><label for="lpw">Password</label>
             <div class="box"><input id="lpw" type="password" autocomplete="current-password"><button type="button" class="mini" data-show="lpw">Show</button></div><p class="err"></p></div>
           <div class="row"><label><input type="checkbox"> Remember me</label><a href="#">Forgot password?</a></div>
@@ -48,11 +48,11 @@
 
         <form id="regForm" hidden novalidate>
           <div class="field"><label for="rn">Full name</label><input id="rn" autocomplete="name" placeholder="Juan Dela Cruz"><p class="err"></p></div>
-          <div class="field"><label for="rr">RFID card number</label>
-            <div class="box"><input id="rr" inputmode="numeric" maxlength="10" placeholder="10 digits"><button type="button" class="mini" id="tapBtn">Simulate tap</button></div><p class="err"></p></div>
+          <div class="field"><label for="rr">Activation code</label>
+            <input id="rr" autocomplete="off" maxlength="14" placeholder="XXXX-XXXX-XXXX (from your administrator)"><p class="err"></p></div>
           <div class="field"><label for="re">Email</label><input id="re" type="email" autocomplete="email" placeholder="juan@school.edu"><p class="err"></p></div>
           <div class="field"><label for="rp">Password</label>
-            <div class="box"><input id="rp" type="password" autocomplete="new-password" placeholder="At least 6 characters"><button type="button" class="mini" data-show="rp">Show</button></div><p class="err"></p></div>
+            <div class="box"><input id="rp" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="mini" data-show="rp">Show</button></div><p class="err"></p></div>
           <button class="btn" type="submit">Create account</button>
         </form>
 

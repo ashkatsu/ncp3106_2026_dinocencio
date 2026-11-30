@@ -2,12 +2,13 @@
 /* Bin simulator: stands in for the ESP32 + RFID reader + camera + LED + buzzer until the hardware is ready. */
 require __DIR__ . '/config.php';
 require __DIR__ . '/layout.php';
-if (empty($_SESSION['uid'])) { header('Location: login.html'); exit; }
+require_admin();   /* the simulator is an administrator tool, and only in development mode */
+require_dev();
 
-$isAdmin = ($_SESSION['role'] ?? '') === 'admin';
+$isAdmin = true;
 $dash = $isAdmin ? 'admin.php' : 'user.php';
 /* simulated cards only (reserved dev range); real cards are used on the hardware, not here */
-$cards = rows($pdo, 'SELECT full_name, rfid, role FROM users WHERE rfid LIKE ? ORDER BY role, full_name', [DEV_RFID_PREFIX . '%']);
+$cards = rows($pdo, 'SELECT full_name, rfid, role FROM users WHERE is_simulated = 1 ORDER BY role, full_name', []);
 $items = array_column(ITEMS, 0);
 sort($items);
 $catJs = [];
@@ -66,6 +67,6 @@ shell_open([
 </section>
 
 <?php shell_close([
-  '<script>window.BIN = { key: ' . json_encode(sim_key()) . ', cats: ' . json_encode($catJs) . ' };</script>',
+  '<script>window.BIN = { csrf: ' . json_encode(csrf()) . ', cats: ' . json_encode($catJs) . ' };</script>',
   '<script src="bin.js"></script>',
 ]); ?>

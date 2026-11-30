@@ -2,16 +2,16 @@
 /* Camera preview + detection panel. Shows the Iriun virtual webcam, grabs frames, and sends them to infer_api.php. */
 require __DIR__ . '/config.php';
 require __DIR__ . '/layout.php';
-if (empty($_SESSION['uid'])) { header('Location: login.html'); exit; }
+require_admin();   /* camera diagnostics are for administrators only */
 
-$isAdmin = ($_SESSION['role'] ?? '') === 'admin';
+$isAdmin = true;
 $dash = $isAdmin ? 'admin.php' : 'user.php';
 
 shell_open([
   'title' => 'Camera', 'user' => $_SESSION['name'] ?? '', 'role' => $isAdmin ? 'admin' : 'student',
   'nav' => [
     ['link', 'Dashboard', 'home', $dash],
-    ['link', 'Bin simulator', 'bin', 'bin.php'],
+    ...(dev_mode() ? [['link', 'Bin simulator', 'bin', 'bin.php']] : []),
     ['cam', 'Camera', 'camera'],
     ['link', 'Public home', 'leaf', 'index.html'],
   ],

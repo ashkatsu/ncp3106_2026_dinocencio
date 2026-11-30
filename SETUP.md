@@ -132,41 +132,51 @@ The first detection also downloads the AI model from Roboflow, so the computer n
 1. Install **Iriun Webcam** on the phone and on the PC. Connect both to the **same Wi-Fi**.
 2. Open Iriun on the PC first, then on the phone. The phone picture should appear in the PC app.
 3. Close other apps that use the camera (Zoom, Teams, OBS).
-4. In Chrome open **http://localhost:8080/camera.php** (log in first, see section 7).
+4. In Chrome open **http://localhost:8080/camera.php** (log in as an administrator first, see section 7).
    The camera page only works from `localhost`, not from an IP address.
 5. Press **Start camera**. Your browser asks for permission: choose **Allow**.
 6. In the Camera list pick **Iriun Webcam** (it is chosen automatically when found).
 
-## 7. Simulated RFID cards and registering
+## 7. First administrator, activation codes and (optional) simulated cards
 
-There are four **simulated** cards. They are placeholders, **not real card numbers**:
+**Accounts are created with an activation code**, not just a card number. Codes are issued by an administrator, belong to one card and one role, work once and expire after 7 days.
 
-| Card number | Role |
-|---|---|
-| 9000000001 | admin |
-| 9000000002, 9000000003, 9000000004 | student |
-
-1. Open http://localhost:8080/login.html and go to **Register**.
-2. Pick a card from the list, then enter a name, email and password (at least 6 characters).
-3. Log in with the email (or card number) and password.
-   Admin card → admin dashboard. Student cards → student dashboard.
-4. In the left menu open **Bin simulator**: tap a simulated card, choose an item, then choose a compartment. This tests points, wrong bin and "bin full" without hardware.
-
-Simulated cards only work in the simulator. Real hardware cards are rejected in the simulator and vice versa.
-
-**Later, when you have the real RFID UIDs:**
+### 7a. Apply the database migrations (once per database, after every update)
 ```powershell
-docker compose exec web php tools/card.php add 1234567890 admin "Admin card"
-docker compose exec web php tools/card.php add 2345678901 student "Student card 1"
+powershell -ExecutionPolicy Bypass -File tools\backup.ps1      # backup first (written outside the project)
+docker compose exec web php tools/migrate.php                  # safe to repeat
+docker compose exec web php tools/migrate.php --status
+```
+
+### 7b. Create the first administrator
+```powershell
+docker compose exec web php tools/provision_admin.php
+```
+It prints a one-time activation code (no password is ever typed or stored here). Open http://localhost:8080/login.html, choose **Create account**, enter the code, your name, email and a password of your own (8+ characters). Lost the admin password? `docker compose exec web php tools/reset_password.php --email=you@school.edu --yes`.
+
+### 7c. Add cards and issue codes
+Log in as admin, then **Cards and codes** (or `codes.php`): add a card (number exactly as the reader prints it, letters/digits, no spaces), then **Issue code** and give the code to its owner. The code is shown once. From the command line:
+```powershell
+docker compose exec web php tools/card.php add 04A1B2C3 student "Student card 1"
+docker compose exec web php tools/card.php code 04A1B2C3
 docker compose exec web php tools/card.php list
 ```
-(use the real 10-digit numbers, not these examples). When finished testing, remove simulated cards and their test accounts with `docker compose exec web php tools/card.php remove-dev`.
+
+### 7d. Bin simulator (development PCs only)
+The simulator and the simulated cards (`9000000001`-`9000000004`) exist only when `APP_ENV=development` is set in `.env` (then `docker compose up -d`). The default is **production**, where the simulator is switched off.
+```powershell
+docker compose exec web php tools/card.php seed-dev    # creates simulated cards and prints their one-time codes
+```
+Register those cards on the login page with the printed codes. Then, as admin, open **Bin simulator**. It works only for administrators and only for simulated accounts, so it can never change a real student's points. Remove simulated data with `docker compose exec web php tools/card.php remove-dev`.
+
+### 7e. The ESP32 / hardware endpoints
+They are intentionally **disabled** (they answer HTTP 503) until the authenticated disposal-session backend is built. Nothing else on the site depends on them.
 
 ## 8. Test the camera and AI detection
 
 1. On the Camera page, the **Inference server** card should say **Ready**. If it says "Not configured" check `.env`; "Unavailable" means the server from section 5 is not running yet.
 2. **Start camera** and show an item (trash) to the camera.
-3. Press **Detect once**. Boxes with a label and a confidence percentage appear on the picture, and the **Detections** list fills in.
+3. (Admin only.) Press **Detect once**. Boxes with a label and a confidence percentage appear on the picture, and the **Detections** list fills in.
 4. "Nothing detected" is a normal, honest answer when the model sees nothing above the confidence threshold (default 40%). It is never faked.
 
 Continuous (live) detection is not enabled yet; it comes after the model tests well.
@@ -201,14 +211,16 @@ docker compose down                   # stop everything, keep data
 ## 10. Remaining work (hardware phase)
 
 - Connect the **RFID reader + ESP32** to `bin_api.php`, and find the real card UIDs (see `docs/HARDWARE_INTEGRATION.md`).
-- Decide the format of the real UIDs (the site expects exactly 10 digits).
+- Decide the format of the real UIDs (the site now accepts 4 to 32 letters or digits, stored as the reader prints them).
 - Map Roboflow labels to the three bins (bio / non / rec) and feed the result into the deposit flow. Today detections are only displayed.
 - Decide how the detected category reaches the ESP32 (the detection runs on the PC).
 - LED, buzzer and servo control.
 - Live (continuous) camera detection.
 - Reconcile the rebuilt database file with the original (`docs/DB_RECONSTRUCTION.md`).
-- Change the default `BIN_KEY` (`segbin-2026`) and set `APP_ENV=production` on the real bin.
+- Keep `APP_ENV=production` on the real bin. The old shared `BIN_KEY` no longer exists; device credentials come with the session backend (Phase 3).
 
 ## Security reminders
 - Never commit or share `.env`. Anyone with the Roboflow API key can use your Roboflow account.
 - If the key is ever shown publicly, create a new key in Roboflow and delete the old one.
+- The inference server has no login. The compose file publishes it on `127.0.0.1` only. If it runs on another PC, allow only the web PC's address through that PC's firewall and never expose port 9001 to the network.
+- Keep database backups outside the project folder (default `..\segbin_backups`). Never commit them.

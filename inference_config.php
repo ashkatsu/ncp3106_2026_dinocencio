@@ -3,27 +3,7 @@
    To switch to a retrained model or a different workflow, only edit .env. No code changes needed.
    The API key is read here on the server and never sent to the browser. */
 
-function env_file() {
-  static $vars = null;
-  if ($vars !== null) return $vars;
-  $vars = [];
-  $path = __DIR__ . '/.env';
-  if (is_readable($path)) {
-    foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-      $line = trim($line);
-      if ($line === '' || $line[0] === '#' || strpos($line, '=') === false) continue;
-      [$k, $v] = explode('=', $line, 2);
-      $vars[trim($k)] = trim(trim($v), "\"'");
-    }
-  }
-  return $vars;
-}
-
-function env_val($key, $default = '') {
-  $v = getenv($key);   /* real environment (docker-compose) wins over .env */
-  if ($v === false || $v === '') $v = env_file()[$key] ?? false;
-  return ($v === false || $v === null || $v === '') ? $default : $v;
-}
+require_once __DIR__ . '/lib/env.php';   /* env_val(), shared with config.php */
 
 function inference_config() {
   $mode = strtolower(env_val('ROBOFLOW_MODE', 'model'));

@@ -1,5 +1,11 @@
 # Segbin: RFID simulator and hardware integration
 
+> **Superseded in Phase 1 (security).** Sections 1-4 below describe the OLD behaviour and are kept for history.
+> Current rules: accounts are created with administrator-issued **activation codes** (no public card list); the shared `BIN_KEY` and the
+> hardware `tap`/`deposit` calls were **removed** (the ESP32 endpoints answer HTTP 503 until the Phase 3 session backend exists);
+> the simulator is administrator-only, development-mode-only and limited to simulated accounts (`users.is_simulated`); card UIDs are
+> 4-32 letters/digits stored as the reader prints them (not "exactly 10 digits"). See `docs/PHASE1_SECURITY.md` and `SETUP.md` section 7.
+
 ## 1. How RFID works today
 
 | Piece | Where | What it does |

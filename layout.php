@@ -43,6 +43,7 @@ function shell_open($o) {
 <link rel="stylesheet" href="app.css">
 </head>
 <body<?= !empty($o['refresh']) ? ' data-refresh="' . (int)$o['refresh'] . '"' : '' ?>>
+<?php if (dev_mode()): ?><div role="status" style="background:#f6e7b4;color:#5b4300;text-align:center;font:600 13px/1 sans-serif;padding:8px">DEVELOPMENT MODE: the bin simulator is on and simulated accounts are included in totals. Set APP_ENV=production on the real bin.</div><?php endif; ?>
 <?= icon_sprite() ?>
 <?php if ($msg): ?><div class="toast" role="status"><?= h($msg) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="toast bad" role="alert"><?= h($err) ?></div><?php endif; ?>
@@ -88,7 +89,7 @@ function shell_close($scripts = []) {
 /* accepted deposits per day for the last 7 days. $uid = one student, or null for everyone. Returns [[label, n, isToday], ...] */
 function week_series($pdo, $uid = null) {
   $from = date('Y-m-d 00:00:00', strtotime('-6 days'));
-  $sql = "SELECT DATE(created_at) d, COUNT(*) n FROM deposits WHERE status = 'accepted' AND created_at >= ?" . ($uid ? ' AND user_id = ?' : '') . ' GROUP BY DATE(created_at)';
+  $sql = "SELECT DATE(created_at) d, COUNT(*) n FROM deposits WHERE status = 'accepted' AND created_at >= ?" . ($uid ? ' AND user_id = ?' : '') . sim_filter('user_id') . ' GROUP BY DATE(created_at)';
   $p = [$from]; if ($uid) $p[] = $uid;
   $got = [];
   foreach (rows($pdo, $sql, $p) as $r) $got[$r['d']] = (int)$r['n'];

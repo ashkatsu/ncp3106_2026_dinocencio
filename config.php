@@ -1,24 +1,49 @@
 <?php
-session_start();
+require_once __DIR__ . '/lib/env.php';
+
+/* Never print PHP errors or stack traces to visitors (they can contain connection details). They go to the server log. */
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
 date_default_timezone_set('Asia/Manila');
 
-$pdo = new PDO('mysql:host=' . (getenv('DB_HOST') ?: 'localhost') . ';dbname=' . (getenv('DB_NAME') ?: 'segbin_db') . ';charset=utf8mb4', getenv('DB_USER') ?: 'root', getenv('DB_PASS') ?: '', [
-  PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-  PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-]);
+/* Safe session cookie: HttpOnly, SameSite=Lax, Secure when served over HTTPS. Scripts without a login (CLI tools, device
+   endpoints) define NO_SESSION first and never get a cookie. */
+if (PHP_SAPI !== 'cli' && !defined('NO_SESSION') && session_status() === PHP_SESSION_NONE) {
+  ini_set('session.use_strict_mode', '1');
+  ini_set('session.use_only_cookies', '1');
+  session_set_cookie_params([
+    'lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+  ]);
+  session_start();
+}
 
-/* Shared secret between the bin (ESP32 or the simulator) and bin_api.php. Change it, and use the same value in the ESP32 code. */
-define('BIN_KEY', getenv('BIN_KEY') ?: 'segbin-2026');   /* override with BIN_KEY in .env / docker-compose for the real bin */
+/* Database. The password is never put in an error message. */
+try {
+  $pdo = new PDO('mysql:host=' . env_val('DB_HOST', 'localhost') . ';dbname=' . env_val('DB_NAME', 'segbin_db') . ';charset=utf8mb4', env_val('DB_USER', 'root'), env_val('DB_PASS', ''), [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+  ]);
+} catch (PDOException $e) {
+  error_log('segbin: database connection failed (code ' . $e->getCode() . ')');
+  if (PHP_SAPI === 'cli') { fwrite(STDERR, "Database connection failed (code " . $e->getCode() . "). Check DB_HOST / DB_NAME / DB_USER / DB_PASS and that the database exists.\n"); exit(1); }
+  http_response_code(503);
+  header('Content-Type: text/plain; charset=utf-8');
+  exit('Service temporarily unavailable.');
+}
 
-/* ---------- development RFID simulator (no hardware yet) ----------
-   Simulated cards live in a reserved UID range that real cards must not use. They are NOT real card UIDs.
-   bin_api.php only accepts them from source "simulator" and rejects them from source "hardware", so simulated
-   and hardware deposits never mix. A deposit is simulated when its user's rfid starts with DEV_RFID_PREFIX. */
+/* ---------- mode ----------
+   PRODUCTION is the default. Development features (the bin simulator, simulated cards) exist only when APP_ENV=development
+   is set on purpose. Hardware (ESP32) endpoints do not depend on this: they are disabled until the disposal-session backend exists. */
+function dev_mode() { return strtolower((string)env_val('APP_ENV', 'production')) === 'development'; }
+
+/* Simulated cards live in a reserved UID range that real cards must not use. The authoritative marker is users.is_simulated /
+   cards.is_simulated (set when the card is created); the prefix is only the rule that keeps real cards out of the range. */
 const DEV_RFID_PREFIX = '90000000';
-function dev_mode() { return (getenv('APP_ENV') ?: 'development') !== 'production'; }
 function is_dev_rfid($rfid) { return strncmp((string)$rfid, DEV_RFID_PREFIX, strlen(DEV_RFID_PREFIX)) === 0; }
-/* separate key for the browser simulator, so the real BIN_KEY (for the ESP32) is never sent to a web page */
-function sim_key() { return substr(hash_hmac('sha256', 'simulator', BIN_KEY), 0, 32); }
+/* SQL fragment: leave simulated accounts out of statistics (production). In development they are included and a banner says so.
+   $col = the column holding a users.id, for example "d.user_id". */
+function sim_filter($col) { return dev_mode() ? '' : " AND $col IN (SELECT id FROM users WHERE is_simulated = 0)"; }
 
 /* Bin categories. led = colour the bin LED shows when the deposit is correct. */
 const CATS = [
@@ -58,12 +83,36 @@ function csrf() {
 function check_csrf() {
   if (!hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) { http_response_code(403); exit('Invalid request.'); }
 }
+
+/* ---------- who is logged in ----------
+   The role and status are read from the database on every request, so disabling or demoting an account takes effect
+   immediately (a stale session cookie cannot keep admin rights). Returns null when nobody valid is logged in. */
+function current_user() {
+  global $pdo; static $u = false;
+  if ($u !== false) return $u;
+  $u = null;
+  if (!empty($_SESSION['uid'])) {
+    $s = $pdo->prepare('SELECT id, full_name, role, status, is_simulated FROM users WHERE id = ?');
+    $s->execute([(int)$_SESSION['uid']]);
+    $row = $s->fetch();
+    if ($row && $row['status'] === 'active') { $u = $row; $_SESSION['role'] = $row['role']; $_SESSION['name'] = $row['full_name']; }
+    else { $_SESSION = []; }
+  }
+  return $u;
+}
 function require_admin() {
-  if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: login.html'); exit; }
+  $u = current_user();
+  if (!$u) { header('Location: login.html'); exit; }
+  if ($u['role'] !== 'admin') { http_response_code(403); exit('Administrators only.'); }
 }
 function require_student() {
-  if (($_SESSION['role'] ?? '') !== 'student') { header('Location: login.html'); exit; }
+  $u = current_user();
+  if (!$u) { header('Location: login.html'); exit; }
+  if ($u['role'] !== 'student') { header('Location: ' . ($u['role'] === 'admin' ? 'admin.php' : 'login.html')); exit; }
 }
+/* development-only pages (the simulator): not found in production */
+function require_dev() { if (!dev_mode()) { http_response_code(404); exit('Not found.'); } }
+
 
 /* ---------- small helpers used by the new pages ---------- */
 function rows($pdo, $sql, $params = []) { $s = $pdo->prepare($sql); $s->execute($params); return $s->fetchAll(); }
@@ -141,3 +190,5 @@ function bin_tiles($pdo, $admin = false) {
   }
   return $out;
 }
+
+require_once __DIR__ . '/lib/security.php';

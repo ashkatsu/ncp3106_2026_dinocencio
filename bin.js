@@ -2,7 +2,7 @@
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const { key, cats } = window.BIN;
+  const { csrf, cats } = window.BIN;
   let rfid = null, timer;
 
   const say = (msg, kind = '') => { const f = $('#binFb'); f.className = 'feedback ' + kind; f.textContent = msg; };
@@ -11,7 +11,7 @@
 
   const api = async body => {
     try {
-      const r = await fetch('bin_api.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, source: 'simulator', ...body }) });
+      const r = await fetch('bin_api.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) });
       return await r.json();
     } catch {
       return { ok: false, status: 'error', led: null, buzzer: false, message: 'Cannot reach bin_api.php. Make sure Apache and MySQL are running and segbin_update.sql was imported.' };

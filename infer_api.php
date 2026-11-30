@@ -20,7 +20,9 @@ header('Cache-Control: no-store');
 function out($arr, $status = 200) { http_response_code($status); echo json_encode($arr); exit; }
 function fail($state, $message, $status = 200) { out(['ok' => false, 'state' => $state, 'message' => $message], $status); }
 
-if (empty($_SESSION['uid'])) fail('error', 'Please log in first.', 401);
+$who = current_user();   /* camera diagnostics: administrators only; role re-read from the database */
+if (!$who) fail('error', 'Please log in first.', 401);
+if ($who['role'] !== 'admin') fail('error', 'Administrators only.', 403);
 $cfg = inference_config();
 $missing = inference_missing($cfg);
 

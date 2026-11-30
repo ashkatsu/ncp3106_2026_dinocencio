@@ -54,6 +54,7 @@ switch ($act) {
 
   /* DELETE: delete your own account (deposits and redeems go with it) */
   case 'delete_account':
+    audit('account_self_deleted', 'user', $uid, ['role' => $me['role'], 'points_at_deletion' => (int)$me['points']]);
     $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
     session_destroy();
     header('Location: index.html');

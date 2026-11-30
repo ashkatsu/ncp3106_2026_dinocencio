@@ -6,14 +6,14 @@
 # Settings can be placed in a ".env" file next to this file (see .env.example). Nothing here is machine-specific.
 services:
   web:
+    restart: unless-stopped
     build: .
     ports:
       - "${WEB_PORT:-8080}:80"
     volumes:
       - .:/var/www/html
     environment:
-      APP_ENV: ${APP_ENV:-development}   # "production" disables the RFID simulator
-      BIN_KEY: ${BIN_KEY:-segbin-2026}
+      APP_ENV: ${APP_ENV:-production}   # production unless you set APP_ENV=development in .env on purpose (enables the bin simulator)
       DB_HOST: db
       DB_NAME: segbin_db
       DB_USER: root
@@ -29,15 +29,16 @@ services:
         condition: service_healthy
 
   db:
+    restart: unless-stopped
     image: mariadb:11
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:-segbin-root}
     volumes:
       - segbin_db_data:/var/lib/mysql
+      - ${BACKUP_DIR:-../segbin_backups}:/backups   # host folder OUTSIDE the project for database backups (never in the web root)
       # These run once, on the FIRST start with an empty database, in file-name order:
       - ./segbin_db.sql:/docker-entrypoint-initdb.d/01_segbin_db.sql:ro          # database + users table
       - ./segbin_update.sql:/docker-entrypoint-initdb.d/02_segbin_update.sql:ro  # cards, deposits, alerts, redeems
-      - ./segbin_dev_cards.sql:/docker-entrypoint-initdb.d/03_dev_cards.sql:ro   # SIMULATED cards (not real UIDs)
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -45,13 +46,14 @@ services:
       retries: 20
 
   inference-gpu:
+    restart: unless-stopped
     profiles: ["inference-gpu"]
     image: roboflow/roboflow-inference-server-gpu:latest
     networks:
       default:
         aliases: [inference]
     ports:
-      - "9001:9001"
+      - "127.0.0.1:9001:9001"   # only this PC. The inference server has no login: never publish it on the network
     volumes:
       - inference_cache:/tmp/cache
     deploy:
@@ -63,13 +65,14 @@ services:
               capabilities: [gpu]
 
   inference-cpu:
+    restart: unless-stopped
     profiles: ["inference-cpu"]
     image: roboflow/roboflow-inference-server-cpu:latest
     networks:
       default:
         aliases: [inference]
     ports:
-      - "9001:9001"
+      - "127.0.0.1:9001:9001"   # only this PC. The inference server has no login: never publish it on the network
     volumes:
       - inference_cache:/tmp/cache
 

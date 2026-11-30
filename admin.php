@@ -5,9 +5,9 @@ require_admin();
 
 /* READ: numbers on top */
 $one = fn($sql) => (int)$pdo->query($sql)->fetchColumn();
-$nUsers = $one("SELECT COUNT(*) FROM users WHERE role = 'student'");
-$nCards = $one("SELECT COUNT(*) FROM cards WHERE role = 'student'");
-$nAcc   = $one("SELECT COUNT(*) FROM deposits WHERE status = 'accepted'");
+$nUsers = $one("SELECT COUNT(*) FROM users WHERE role = 'student'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
+$nCards = $one("SELECT COUNT(*) FROM cards WHERE role = 'student'" . (dev_mode() ? '' : ' AND is_simulated = 0'));
+$nAcc   = $one("SELECT COUNT(*) FROM deposits WHERE status = 'accepted'" . sim_filter('user_id'));
 $nPend  = $one("SELECT COUNT(*) FROM redeems WHERE status = 'pending'");
 $nOpen  = $one("SELECT COUNT(*) FROM alerts WHERE status = 'open'");
 
@@ -15,6 +15,7 @@ $nOpen  = $one("SELECT COUNT(*) FROM alerts WHERE status = 'open'");
 $prog = rows($pdo, "SELECT u.id, u.full_name, u.rfid, u.points, u.status,
   COUNT(d.id) total,
   COALESCE(SUM(d.status = 'accepted'), 0) ok,
+  COALESCE(SUM(d.status = 'wrong'), 0) wrong,
   COALESCE(SUM(d.status = 'accepted' AND d.actual = 'bio'), 0) bio,
   COALESCE(SUM(d.status = 'accepted' AND d.actual = 'non'), 0) non,
   COALESCE(SUM(d.status = 'accepted' AND d.actual = 'rec'), 0) rec,
@@ -22,18 +23,18 @@ $prog = rows($pdo, "SELECT u.id, u.full_name, u.rfid, u.points, u.status,
   MAX(d.created_at) last_at,
   (SELECT COUNT(*) FROM redeems r WHERE r.user_id = u.id AND r.status = 'approved') claimed
   FROM users u LEFT JOIN deposits d ON d.user_id = u.id
-  WHERE u.role = 'student'
+  WHERE u.role = 'student'" . (dev_mode() ? '' : ' AND u.is_simulated = 0') . "
   GROUP BY u.id, u.full_name, u.rfid, u.points, u.status
   ORDER BY earned DESC, u.full_name");
 
 $alerts  = rows($pdo, 'SELECT * FROM alerts ORDER BY id DESC LIMIT 100');
-$redeems = rows($pdo, "SELECT r.*, u.full_name FROM redeems r JOIN users u ON u.id = r.user_id ORDER BY (r.status = 'pending') DESC, r.id DESC LIMIT 100");
-$students = rows($pdo, "SELECT id, full_name FROM users WHERE role = 'student' ORDER BY full_name");
+$redeems = rows($pdo, "SELECT r.*, u.full_name FROM redeems r JOIN users u ON u.id = r.user_id WHERE 1" . (dev_mode() ? '' : ' AND u.is_simulated = 0') . " ORDER BY (r.status = 'pending') DESC, r.id DESC LIMIT 100");
+$students = rows($pdo, "SELECT id, full_name FROM users WHERE role = 'student'" . (dev_mode() ? '' : ' AND is_simulated = 0') . " ORDER BY full_name");
 
 /* READ: monitor deposits (filters come from the URL) */
 $fu = (int)($_GET['u'] ?? 0);
 $fs = $_GET['s'] ?? '';
-$sql = 'SELECT d.*, u.full_name FROM deposits d JOIN users u ON u.id = d.user_id WHERE 1';
+$sql = 'SELECT d.*, u.full_name FROM deposits d JOIN users u ON u.id = d.user_id WHERE 1' . sim_filter('d.user_id');
 $p = [];
 if ($fu) { $sql .= ' AND d.user_id = ?'; $p[] = $fu; }
 if (in_array($fs, ['accepted', 'wrong', 'blocked'], true)) { $sql .= ' AND d.status = ?'; $p[] = $fs; }
@@ -51,7 +52,8 @@ shell_open([
     ['redeems', 'Reward requests', 'gift', $nPend],
     ['monitor', 'Monitor deposits', 'list'],
     ['link', 'Manage users', 'users', 'index.php'],
-    ['link', 'Bin simulator', 'bin', 'bin.php'],
+    ['link', 'Cards and codes', 'user', 'codes.php'],
+    ...(dev_mode() ? [['link', 'Bin simulator', 'bin', 'bin.php']] : []),
     ['link', 'Camera', 'camera', 'camera.php'],
     ['link', 'Public home', 'leaf', 'index.html'],
   ],
@@ -124,7 +126,7 @@ $redeemTable = function ($list, $withUser = true) {
   <div class="pgrid">
     <?php foreach ($prog as $i => $s):
       $nx = next_reward((int)$s['points']);
-      $acc = $s['total'] ? (int)round($s['ok'] / $s['total'] * 100) : 0; ?>
+      $acc = ($s['ok'] + $s['wrong']) ? (int)round($s['ok'] / ($s['ok'] + $s['wrong']) * 100) : 0;   /* a full bin (blocked) is not the student's mistake */ ?>
     <article class="pcard <?= ($i === 0 && $s['earned'] > 0) ? 'top' : '' ?>">
       <header>
         <span class="avatar"><?= h(initials($s['full_name'])) ?></span>

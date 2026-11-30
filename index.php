@@ -8,7 +8,7 @@ $like = "%$q%";
 $st->execute([$like, $like, $like]);
 $users = $st->fetchAll();
 
-$stats = $pdo->query("SELECT COUNT(*) n, COALESCE(SUM(points),0) p, SUM(status='active') a FROM users")->fetch();
+$stats = $pdo->query("SELECT COUNT(*) n, COALESCE(SUM(points),0) p, SUM(status='active') a FROM users" . (dev_mode() ? '' : ' WHERE is_simulated = 0'))->fetch();
 $flash = $_GET['msg'] ?? '';
 ?>
 <!DOCTYPE html>
@@ -42,6 +42,7 @@ th{font-family:var(--display)}.tag{padding:2px 10px;border-radius:99px;backgroun
     <input name="q" value="<?= h($q) ?>" placeholder="Search name, RFID, or email">
     <button class="btn" type="submit">Search</button>
     <a class="btn ghost" href="form.php">Add user</a>
+    <a class="btn ghost" href="codes.php">Cards and codes</a>
   </form>
   <div class="tw"><table>
     <tr><th>Name</th><th>RFID</th><th>Email</th><th>Role</th><th>Status</th><th>Points</th><th>Joined</th><th></th></tr>
