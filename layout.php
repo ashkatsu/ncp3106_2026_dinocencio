@@ -40,7 +40,7 @@ function shell_open($o) {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/png" href="assets/favicon.png">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="portal.css?v=1">
 </head>
 <body<?= !empty($o['refresh']) ? ' data-refresh="' . (int)$o['refresh'] . '"' : '' ?>>
 <?php if (dev_mode()): ?><div role="status" style="background:#f6e7b4;color:#5b4300;text-align:center;font:600 13px/1 sans-serif;padding:8px">DEVELOPMENT MODE: the bin simulator is on and simulated accounts are included in totals. Set APP_ENV=production on the real bin.</div><?php endif; ?>
@@ -79,7 +79,7 @@ function shell_close($scripts = []) {
     </div>
   </div>
 </div>
-<script src="app.js"></script>
+<script src="portal.js?v=1"></script>
 <?php foreach ($scripts as $s): ?><?= $s ?>
 <?php endforeach; ?>
 </body></html>

@@ -68,3 +68,10 @@ Also: `php -l` on every changed PHP file (0 problems), `node --check` on the cha
 3. Opening balances: only the current balance per user (as a documented `opening_balance` ledger row). Confirm.
 4. Where the daily earning cap and penalty amounts live (settings table, admin-editable) and their first values (not set yet, by your instruction).
 5. Should "Mark claimed" be performed by any admin, and what happens to approved-but-unclaimed rewards after 7 days (default: expire and refund)?
+
+## Git synchronisation with origin/WebApp (2026-12-01)
+- Remote had one new commit: `2e88261` (IanZarceno, "updated ui design, ginitna yung mascot"): rewrote `app.css`, `app.js`, `index.html` (public home redesign: top tabs, sorting game, mascot).
+- No textual conflicts with Phase 1. **One functional collision:** `app.css`/`app.js` are also the student/admin portal shell (`layout.php`). The redesign dropped the portal styles and the view switching/auto-refresh, which broke the portal pages on `origin/WebApp` itself (independent of Phase 1).
+- Resolution (nothing of the teammate's work was discarded or edited): his three files are kept byte-identical; the previous shell is preserved as `portal.css` / `portal.js` (identical to the pre-redesign `app.css`/`app.js`) and `layout.php` now loads those. The public home keeps using his `app.css`/`app.js`.
+- Re-run of the whole suite on the merged tree: **220 passed, 0 failed** (207 earlier + 13 integration checks, group S).
+- Not verified: how the redesigned home and the portal pages *look* in a browser (only asset wiring and served content were checked).

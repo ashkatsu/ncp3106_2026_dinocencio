@@ -12,7 +12,7 @@ ROOT="$(pwd -W 2>/dev/null || pwd)"
 NET=ncp3106_2026_dinocencio_default; IMG=ncp3106_2026_dinocencio-web; DBC=ncp3106_2026_dinocencio-db-1
 DBNAME=segbin_p1_existing
 DEV=http://localhost:8081; PROD=http://localhost:8082; BAD=http://localhost:8083; LIVE=http://localhost:8080
-BACKUP_SQL="${BACKUP_SQL:-$(ls -t ../segbin_backups/*.sql 2>/dev/null | head -1)}"
+BACKUP_SQL="${BACKUP_SQL:-$(ls -t ../segbin_backups/pre-phase1-*.sql 2>/dev/null | head -1)}"   # must be a PRE-migration dump
 
 dbpass() { docker exec $DBC printenv MARIADB_ROOT_PASSWORD; }
 sqlx() { docker exec $DBC sh -c "mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\" -N $1 -e \"$2\""; }   # sqlx <db> <sql>
@@ -306,5 +306,22 @@ chk R3 "live site: SQL dump blocked" 403 "$(code $LIVE/segbin_update.sql)"
 chk R4 "live site: card list gone" 1 "$(jpost $LIVE/auth.php $JD/p1_live.jar '{"action":"cards"}' | grep -c 'Unknown request')"
 chk R5 "live DB rows untouched by tests (1 user, 0 deposits, 0 redeems)" "1 0 0" "$(sqlx segbin_db "SELECT CONCAT((SELECT COUNT(*) FROM users),' ',(SELECT COUNT(*) FROM deposits),' ',(SELECT COUNT(*) FROM redeems))")"
 chk R6 "live: migration 001 applied" applied "$(sqlx segbin_db "SELECT status FROM schema_migrations WHERE version='001'")"
+
+echo "=== S. Integration with teammate work (IanZarceno UI redesign, origin/WebApp 2e88261)"
+home=$(curl -s $PROD/index.html)
+has S1 "redesigned public home is served (top tabs + 'Try it yourself' game)" "$home" 'data-view="try"'
+has S2 "public home still loads the teammate's app.css/app.js" "$home" 'app.css?v=13'
+chk S3 "teammate app.js served and contains the sorting game + mascot" 2 "$(curl -s $PROD/app.js | grep -c -E 'Sorting Game|Mascot')"
+chk S4 "teammate app.css served" 200 "$(code $PROD/app.css)"
+chk S5 "teammate files byte-identical to origin/WebApp (app.css, app.js, index.html)" "" "$(git diff origin/WebApp -- app.css app.js index.html)"
+pg=$(curl -s -b $JD/p1_adm.jar $PROD/admin.php)
+has S6 "portal shell loads portal.css (previous shell styles)" "$pg" 'portal.css?v=1'
+has S7 "portal shell loads portal.js (view switching, 20s refresh)" "$pg" 'portal.js?v=1'
+chk S8 "portal.css and portal.js are served" "200 200" "$(code $PROD/portal.css) $(code $PROD/portal.js)"
+chk S9 "portal.js still has initial view, hash links and admin auto-refresh" 3 "$(curl -s $PROD/portal.js | grep -o -E "hashchange|dataset.refresh|viewchange" | sort -u | wc -l)"
+chk S10 "portal.css defines the shell classes the portal pages need (.side .tile .tbl .pill .toast .stage)" 6 "$(curl -s $PROD/portal.css | grep -o -E '^[[:space:]]*\.(side|tile|tbl|pill|toast|stage)\b' | tr -d ' \t' | sort -u | wc -l)"
+chk S11 "login page and its script are served and reference activation code" 1 "$(curl -s $PROD/login.html | grep -c 'Activation code')"
+chk S12 "public home's data source (public_stats.php) works and is valid JSON" 1 "$(curl -s $PROD/public_stats.php | grep -c '"ok":true')"
+chk S13 "student page also uses portal assets" 1 "$(curl -s -b $JD/p1_stu.jar $PROD/user.php | grep -c 'portal.css')"
 
 echo; echo "RESULT: $P passed, $F failed"; [ $F -eq 0 ]
