@@ -63,6 +63,7 @@ shell_open([
     ['link', 'Audit history', 'book', 'audit.php'],
     ['link', 'Manage users', 'users', 'index.php'],
     ['link', 'Cards and codes', 'user', 'codes.php'],
+    ['link', 'Stations and devices', 'list', 'stations.php'],
     ...(dev_mode() ? [['link', 'Bin simulator', 'bin', 'bin.php']] : []),
     ['link', 'Camera', 'camera', 'camera.php'],
     ['link', 'Public home', 'leaf', 'index.html'],

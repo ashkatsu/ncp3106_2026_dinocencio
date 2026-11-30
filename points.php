@@ -15,8 +15,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       case 'settings':
         $chg = settings_save(array_intersect_key($_POST, SETTINGS));
         go('points.php#settings', $chg ? 'Settings saved (' . count($chg) . ' changed).' : 'Nothing changed.');
-      case 'adjust':
-        $bal = ledger_adjust($me['id'], $u, (int)($_POST['delta'] ?? 0), $_POST['reason'] ?? '', $_POST['rk'] ?? '');
+      case 'adjust':   /* manual balance change: password re-authentication + explicit confirmation + reason, audited atomically */
+        admin_reauth($me['id'], (string)($_POST['password'] ?? ''));
+        if (($_POST['confirm'] ?? '') !== '1') throw new LedgerError('Tick the box to confirm this balance change.');
+        $bal = ledger_adjust($me['id'], $u, (int)($_POST['delta'] ?? 0), $_POST['reason'] ?? '', $_POST['rk'] ?? '', true);
         go('points.php?u=' . $u . '#ledger', 'Adjustment recorded. New available balance: ' . $bal . '.');
       case 'penalty':
         $p = ledger_penalty($me['id'], $u, $_POST['type'] ?? '', $_POST['incident'] ?? '', $_POST['reason'] ?? '', !empty($_POST['confirmed']));
@@ -87,8 +89,10 @@ $opts = function ($selId) use ($students) {
     <label class="fld">Student<select name="user_id" required><?= $opts($fu) ?></select></label>
     <label class="fld">Change (+ adds, - removes available points)<input name="delta" type="number" min="-100000" max="100000" required></label>
     <label class="fld">Reason (kept in the history)<input name="reason" minlength="5" maxlength="255" required placeholder="for example: correction of a lost deposit on 12 Nov"></label>
+    <label class="fld">Your password (required for every manual change)<input name="password" type="password" autocomplete="current-password" required></label>
+    <label class="hint"><input type="checkbox" name="confirm" value="1" required> I confirm this change to the student's available points.</label>
     <div><button class="btn sm" type="submit">Record adjustment</button></div>
-    <p class="hint">You cannot adjust your own account. Submitting the same form twice records it once.</p>
+    <p class="hint">You cannot adjust your own account. Submitting the same form twice records it once. Every adjustment is written to the ledger and the audit history together.</p>
   </form>
   <form class="card s6 stack" method="post" action="points.php">
     <h3>Penalty</h3>

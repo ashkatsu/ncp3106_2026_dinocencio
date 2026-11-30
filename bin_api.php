@@ -1,100 +1,90 @@
 <?php
-/* Bin API. PHASE 1 STATE:
+/* Bin API (website side). PHASE 3 STATE:
 
-   * HARDWARE (ESP32): DISABLED. The old shared-key "tap"/"deposit" calls let anyone who knew the key award points to any account,
-     so they were removed. Hardware requests fail closed (HTTP 503) until the authenticated disposal-session backend (Phase 3)
-     exists. Nothing here accepts a key, and no hardware secret is stored in this file or sent to a browser.
-   * SIMULATOR (bin.php): kept for development. It works ONLY for a logged-in administrator, only when APP_ENV=development, with
-     a CSRF token, and only for SIMULATED accounts (users.is_simulated = 1). It can never touch a real student's points.
+   * HARDWARE does NOT use this file. ESP32 bin controllers and camera kiosks use device_api.php (per-device signed requests,
+     lib/devices.php). The old shared-key / unauthenticated "tap" and "deposit" calls are gone and answer HTTP 410.
+   * SIMULATOR (bin.php): development mode + logged-in administrator + CSRF token only. It drives the SAME server-side state
+     machine as the hardware (device_dispatch() in lib/disposal.php), acting as the SIMULATED devices of a SIMULATED station
+     (tools/device.php seed-sim). It cannot skip a state, cannot use a physical station or device, cannot touch real cards or
+     accounts, and never holds a device credential (nothing secret is sent to the browser).
 
-   GET  bin_api.php?status=1   -> {"ok":true,"full":{"bio":false,...}}   (administrators in development mode also get "recent")
-   POST bin_api.php  {"action":"tap","rfid":"..."} | {"action":"deposit","rfid":"...","chosen":"rec","item":"Plastic bottle"}
+   GET  bin_api.php?status=1              -> {"ok":true,"full":{"bio":false,...}}   (no personal data)
+   GET  bin_api.php?sim_state=SIM-01      -> simulator view of a simulated station (administrator, development)
+   POST bin_api.php {"action":"sim","station":"SIM-01","op":"tap|classify|availability|poll|ack|verify|cancel|heartbeat", ...}
+        {"action":"sim_timeout","station":"SIM-01"}   development only: make the running simulated session's deadline due now
         header X-CSRF-Token: the page's token */
 require __DIR__ . '/config.php';
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 
-function out($arr) { echo json_encode($arr); exit; }
-function fail($status, $message, $buzzer = false) { out(['ok' => false, 'status' => $status, 'led' => null, 'buzzer' => $buzzer, 'message' => $message]); }
+function out($arr, $http = 200) { http_response_code($http); echo json_encode($arr); exit; }
 
 $admin = current_user();
 $admin = ($admin && $admin['role'] === 'admin') ? $admin : null;
+$simOk = $admin && dev_mode();
 
-/* READ: which bins are reported full. No names or other personal data. */
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-  if (!isset($_GET['status'])) { http_response_code(400); fail('unknown', 'Unknown request.'); }
-  $full = [];
-  foreach (CATS as $k => $c) $full[$k] = bin_full($pdo, $k);
-  $res = ['ok' => true, 'full' => $full];
-  if ($admin && dev_mode())
-    $res['recent'] = rows($pdo, 'SELECT d.item, d.status, d.points, u.full_name FROM deposits d JOIN users u ON u.id = d.user_id WHERE u.is_simulated = 1 ORDER BY d.id DESC LIMIT 6');
-  out($res);
+  if (isset($_GET['status'])) {
+    $full = [];
+    foreach (CATS as $k => $c) $full[$k] = bin_full($pdo, $k);
+    out(['ok' => true, 'full' => $full]);
+  }
+  if (isset($_GET['sim_state'])) {
+    if (!$simOk) out(['ok' => false, 'code' => 'denied', 'message' => 'Simulator: administrators in development mode only.'], 403);
+    $st = station_by_code($pdo, (string)$_GET['sim_state']);
+    if (!$st || !(int)$st['is_simulated']) out(['ok' => false, 'code' => 'no_sim_station', 'message' => 'No simulated station. Run: php tools/device.php seed-sim'], 404);
+    $s = rows($pdo, 'SELECT reference, state, category, label, deposit_verified, flags, TIMESTAMPDIFF(SECOND, NOW(), deadline_at) secs_left, end_reason FROM disposal_sessions WHERE station_id = ? ORDER BY id DESC LIMIT 1', [$st['id']])[0] ?? null;
+    out(['ok' => true,
+      'station' => ['code' => $st['code'], 'bypass' => (int)$st['dev_availability_bypass'], 'fault' => $st['fault']],
+      'session' => $s,
+      'compartments' => rows($pdo, 'SELECT category, availability, availability_source, position, TIMESTAMPDIFF(SECOND, availability_at, NOW()) age FROM compartments WHERE station_id = ? ORDER BY id', [$st['id']]),
+      'commands' => rows($pdo, 'SELECT command_id, action, status, ack_result, ack_position, delivery_count FROM device_commands WHERE station_id = ? ORDER BY id DESC LIMIT 6', [$st['id']]),
+      'events' => rows($pdo, 'SELECT e.kind, e.code, e.from_state, e.to_state, e.created_at FROM disposal_events e WHERE e.station_id = ? ORDER BY e.id DESC LIMIT 14', [$st['id']]),
+      'recent' => rows($pdo, 'SELECT ds.reference, ds.state, ds.points_awarded, ds.end_reason, u.full_name FROM disposal_sessions ds JOIN users u ON u.id = ds.user_id WHERE ds.station_id = ? ORDER BY ds.id DESC LIMIT 6', [$st['id']]),
+    ]);
+  }
+  out(['ok' => false, 'code' => 'unknown', 'message' => 'Unknown request.'], 400);
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); fail('unknown', 'Method not allowed.'); }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') out(['ok' => false, 'code' => 'method', 'message' => 'Method not allowed.'], 405);
+$d = json_decode(file_get_contents('php://input'), true) ?: [];
 
-/* Everything that changes data: simulator only (administrator + development mode). Anything else is a hardware request and is refused. */
-if (!$admin || !dev_mode()) {
-  http_response_code(503);
-  fail('disabled', 'Hardware endpoints are disabled until the authenticated disposal-session backend is installed. The simulator is for administrators in development mode only.');
-}
-if (!hash_equals(csrf(), $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) { http_response_code(403); fail('denied', 'Invalid request.'); }
+/* the pre-Phase-3 calls: replaced by device_api.php (hardware) and the session simulator below */
+if (in_array($d['action'] ?? '', ['tap', 'deposit'], true) || isset($d['key']))
+  out(['ok' => false, 'status' => 'disabled', 'code' => 'replaced', 'message' => 'This endpoint was replaced. Hardware uses the authenticated device_api.php; the simulator uses disposal sessions.'], 410);
+if (!$simOk) out(['ok' => false, 'status' => 'disabled', 'code' => 'denied', 'message' => 'The simulator is for administrators in development mode only. Hardware uses device_api.php.'], 403);
+if (!hash_equals(csrf(), $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) out(['ok' => false, 'code' => 'denied', 'message' => 'Invalid request.'], 403);
 session_write_close();
 
-$d = json_decode(file_get_contents('php://input'), true) ?: [];
-$action = $d['action'] ?? '';
-$rfid = normalize_uid($d['rfid'] ?? '') ?? '';
-$user = rows($pdo, 'SELECT * FROM users WHERE rfid = ?', [$rfid])[0] ?? null;
-/* simulated accounts only: real balances are never reachable from here */
-if ($user && !(int)$user['is_simulated']) fail('unknown', 'The simulator only accepts simulated cards.');
+$st = station_by_code($pdo, (string)($d['station'] ?? 'SIM-01'));
+if (!$st || !(int)$st['is_simulated']) out(['ok' => false, 'code' => 'no_sim_station', 'message' => 'Simulated station not found. Run: php tools/device.php seed-sim'], 404);
 
-function check_user($user) {
-  if (!$user) fail('unknown', 'Card not registered. Create the account with an activation code first.');
-  if ($user['status'] !== 'active') fail('unknown', 'This account is disabled.');
-  if ($user['role'] !== 'student') fail('unknown', 'Admin cards cannot make deposits. Use a student card.');
+if (($d['action'] ?? '') === 'sim_timeout') {   /* time travel for testing timeouts: simulated sessions only, logged */
+  $n = tx(function ($pdo) use ($st, $admin) {
+    ds_lock_station($pdo, $st['id']);
+    $u = $pdo->prepare('UPDATE disposal_sessions SET deadline_at = NOW() WHERE active_station = ? AND is_simulated = 1 AND deadline_at IS NOT NULL');
+    $u->execute([(int)$st['id']]);
+    if ($u->rowCount()) ds_log($pdo, null, (int)$st['id'], null, 'simulator', 'deadline_forced', [], null, null, (int)$admin['id']);
+    return $u->rowCount();
+  });
+  if (!$n) out(['ok' => false, 'code' => 'nothing_due', 'message' => 'No running session with a deadline.'], 409);
+  disposal_housekeeping();
+  out(['ok' => true, 'code' => 'timeout_applied', 'message' => 'Deadline reached; timeouts applied.']);
 }
+if (($d['action'] ?? '') !== 'sim') out(['ok' => false, 'code' => 'unknown', 'message' => 'Unknown request.'], 400);
 
-if ($action === 'tap') {
-  check_user($user);
-  out(['ok' => true, 'name' => $user['full_name'], 'points' => (int)$user['points'], 'message' => 'Hello, ' . $user['full_name'] . '.']);
+/* act as the simulated device of this station that performs the operation (verified simulated + active) */
+$op = (string)($d['op'] ?? '');
+$type = ($op === 'classify') ? 'camera_kiosk' : 'bin_controller';
+$dev = rows($pdo, "SELECT d.*, s.code station_code, s.status station_status, s.is_simulated station_simulated FROM devices d JOIN stations s ON s.id = d.station_id
+                   WHERE d.station_id = ? AND d.device_type = ? AND d.is_simulated = 1 AND d.status = 'active' ORDER BY d.id LIMIT 1", [(int)$st['id'], $type])[0] ?? null;
+if (!$dev) out(['ok' => false, 'code' => 'no_sim_device', 'message' => 'No active simulated ' . $type . ' at ' . $st['code'] . '. Run: php tools/device.php seed-sim'], 409);
+
+$in = ['op' => $op] + array_intersect_key($d, array_flip(['uid', 'event_id', 'label', 'confidence', 'candidates', 'source', 'session_ref', 'compartment', 'compartments', 'command_id', 'result', 'position', 'position_source', 'detail', 'firmware', 'boot_id', 'faults']));
+foreach (['classify', 'verify', 'availability'] as $o) if ($op === $o && !isset($in['source'])) $in['source'] = 'simulated';
+try {
+  $r = device_dispatch($dev, $in);
+  out($r['body'] + ['http' => $r['http']], 200);
+} catch (DeviceError $e) {
+  out(['ok' => false, 'code' => $e->codeName, 'message' => $e->getMessage(), 'http' => $e->http] + $e->extra, 200);
 }
-
-if ($action === 'deposit') {
-  check_user($user);
-  $chosen = $d['chosen'] ?? '';
-
-  /* the simulator sends an item name; the category comes from the server's own list, never from the browser */
-  $item = null; $actual = null;
-  if (!empty($d['item'])) {
-    foreach (ITEMS as $i) if ($i[0] === $d['item']) { $item = $i[0]; $actual = $i[1]; $why = $i[2]; }
-  }
-  if (!$actual || !isset(CATS[$chosen])) fail('unknown', 'Item or compartment not recognised.');
-
-  $uid = (int)$user['id'];
-  $status = bin_full($pdo, $actual) ? 'blocked' : ($chosen !== $actual ? 'wrong' : 'accepted');
-
-  /* The deposit row and its earning are one transaction. Points come from the settings table (server side) and are booked in the
-     points ledger by ledger_earn(), which accepts SIMULATED accounts only until Phase 3 (verified disposals). */
-  try {
-    [$pts, $balance] = tx(function ($pdo) use ($uid, $item, $chosen, $actual, $status) {
-      $u = lock_user($pdo, $uid);
-      $pdo->prepare('INSERT INTO deposits (user_id, item, chosen, actual, status, points) VALUES (?,?,?,?,?,0)')->execute([$uid, $item, $chosen, $actual, $status]);
-      $dep = (int)$pdo->lastInsertId();
-      $pts = 0;
-      if ($status === 'accepted') {
-        [$lid, $pts] = ledger_earn($pdo, $u, $actual, $dep);
-        if ($lid) $pdo->prepare('UPDATE deposits SET points = ?, ledger_id = ? WHERE id = ?')->execute([$pts, $lid, $dep]);
-      }
-      return [$pts, (int)$u['points']];
-    });
-  } catch (LedgerError $e) { fail('unknown', $e->getMessage()); }
-
-  if ($status === 'blocked') out(['ok' => false, 'status' => 'blocked', 'led' => null, 'buzzer' => true, 'balance' => $balance,
-    'message' => CATS[$actual]['name'] . ' bin is full. Do not deposit. Please wait for the admin to empty it.']);
-  if ($status === 'wrong') out(['ok' => false, 'status' => 'wrong', 'led' => null, 'buzzer' => false, 'balance' => $balance,
-    'message' => 'Not quite. ' . $item . ' goes in ' . CATS[$actual]['name'] . '. No points.']);
-  out(['ok' => true, 'status' => 'accepted', 'led' => CATS[$actual]['color'], 'led_name' => CATS[$actual]['led'], 'buzzer' => false,
-    'points' => $pts, 'balance' => $balance, 'message' => $why . ' +' . $pts . ' points.' . ($pts < cat_points($actual) ? ' (Daily earning limit reached.)' : '')]);
-}
-
-fail('unknown', 'Unknown request.');

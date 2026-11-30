@@ -72,7 +72,7 @@ try {
    The code below needs the database at SCHEMA_VERSION. If a migration is missing, or one is running / was interrupted
    (status 'started'), web requests get a maintenance page (HTTP 503) instead of failing half-way, and CLI tools stop.
    tools/migrate.php defines SKIP_SCHEMA_CHECK. A database NEWER than the code is accepted (migrations are additive). */
-const SCHEMA_VERSION = '002';
+const SCHEMA_VERSION = '003';
 function schema_state($pdo) {
   try { $r = $pdo->query("SELECT COALESCE(SUM(version = '" . SCHEMA_VERSION . "' AND status = 'applied'), 0) ok, COALESCE(SUM(status <> 'applied'), 0) busy FROM schema_migrations")->fetch(); }
   catch (PDOException $e) { return 'missing'; }
@@ -90,7 +90,8 @@ if (!defined('SKIP_SCHEMA_CHECK') && ($schemaState = schema_state($pdo)) !== 'ok
 
 /* ---------- mode ----------
    PRODUCTION is the default. Development features (the bin simulator, simulated cards) exist only when APP_ENV=development
-   is set on purpose. Hardware (ESP32) endpoints do not depend on this: they are disabled until the disposal-session backend exists. */
+   is set on purpose. Hardware uses device_api.php (lib/devices.php): physical devices work in both modes, SIMULATED devices and
+   stations only in development. */
 function dev_mode() { return strtolower((string)env_val('APP_ENV', 'production')) === 'development'; }
 
 /* Simulated cards live in a reserved UID range that real cards must not use. The authoritative marker is users.is_simulated /
@@ -243,3 +244,5 @@ function bin_tiles($pdo, $admin = false) {
 require_once __DIR__ . '/lib/security.php';
 require_once __DIR__ . '/lib/ledger.php';
 require_once __DIR__ . '/lib/rewards.php';
+require_once __DIR__ . '/lib/devices.php';    /* Phase 3: device registry + request authentication */
+require_once __DIR__ . '/lib/disposal.php';   /* Phase 3: disposal sessions, command queue, verification, earning */

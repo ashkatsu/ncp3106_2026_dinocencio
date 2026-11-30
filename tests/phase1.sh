@@ -17,7 +17,7 @@ BACKUP_SQL="${BACKUP_SQL:-$(ls -t ../segbin_backups/pre-phase1-*.sql 2>/dev/null
 dbpass() { docker exec $DBC printenv MARIADB_ROOT_PASSWORD; }
 sqlx() { docker exec $DBC sh -c "mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\" -N $1 -e \"$2\""; }   # sqlx <db> <sql>
 sqlq() { sqlx $DBNAME "$1"; }
-runweb() { local name=$1 port=$2; shift 2; docker run -d --rm --name "$name" --network $NET -p "$port:80" -v "$ROOT:/var/www/html" -e DB_HOST=db -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production "$@" $IMG >/dev/null; }
+runweb() { local name=$1 port=$2; shift 2; docker run -d --rm --name "$name" --network $NET -p "$port:80" -v "$ROOT:/var/www/html" -e DB_HOST=db -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production -e DEVICE_CRED_KEY=$(openssl rand -hex 32) "$@" $IMG >/dev/null; }
 
 if [ "${1:-}" = "setup" ]; then
   [ -f "$BACKUP_SQL" ] || { echo "no backup file found"; exit 1; }
@@ -169,14 +169,14 @@ hasnt G10b "student nav has no simulator or camera link" "$(curl -s -b $JD/p1_st
 echo "=== H. Hardware / legacy deposit endpoint fails closed"
 pts0=$(sqlq "SELECT points FROM users WHERE email='stud1@test.local'")
 for base in $PROD $DEV; do
-  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"key":"segbin-2026","action":"deposit","rfid":"T1ST0001","chosen":"rec","actual":"rec"}' $base/bin_api.php); has H1 "old default key + hardware deposit refused ($base)" "$r" '|503'
+  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"key":"segbin-2026","action":"deposit","rfid":"T1ST0001","chosen":"rec","actual":"rec"}' $base/bin_api.php); has H1 "old default key + hardware deposit refused: 410 replaced ($base)" "$r" '|410'
   K=$(printf 'simulator' | openssl dgst -sha256 -hmac 'segbin-2026' | awk '{print $2}' | cut -c1-32)
-  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d "{\"key\":\"$K\",\"source\":\"simulator\",\"action\":\"tap\",\"rfid\":\"9000000002\"}" $base/bin_api.php); has H2 "forged simulator key refused ($base)" "$r" '|503'
-  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"action":"tap","rfid":"T1ST0001"}' $base/bin_api.php); has H3 "anonymous tap refused ($base)" "$r" '|503'
+  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d "{\"key\":\"$K\",\"source\":\"simulator\",\"action\":\"tap\",\"rfid\":\"9000000002\"}" $base/bin_api.php); has H2 "forged simulator key refused ($base)" "$r" '|410'
+  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"action":"tap","rfid":"T1ST0001"}' $base/bin_api.php); has H3 "anonymous tap refused ($base)" "$r" '|410'
 done
 chk H4 "student balance unchanged by those attempts" "$pts0" "$(sqlq "SELECT points FROM users WHERE email='stud1@test.local'")"
 chk H4b "no deposit rows created by those attempts" "$dep0" "$(sqlq "SELECT COUNT(*) FROM deposits")"
-r=$(curl -s -b $JD/p1_stu.jar -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"action":"tap","rfid":"9000000002"}' $DEV/bin_api.php 2>/dev/null); has H5 "student session cannot use the simulator API (dev mode)" "$r" '|503'
+r=$(curl -s -b $JD/p1_stu.jar -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"action":"tap","rfid":"9000000002"}' $DEV/bin_api.php 2>/dev/null); has H5 "student session cannot use the old simulator calls (dev mode)" "$r" '|410'
 r=$(curl -s $PROD/bin_api.php?status=1); has H6 "status read works without login" "$r" '"full"'; hasnt H6b "status leaks no names/deposits" "$r" "full_name"
 chk H7 "no BIN_KEY / hardware secret in app responses" 0 "$(curl -s $PROD/login.html $PROD/bin_api.php?status=1 | grep -c 'segbin-2026')"
 has H8 "no BIN_KEY set in the running container (fails closed, site still works)" "$(docker exec segbin-p1-prod printenv | grep -c '^BIN_KEY=')" "0"
@@ -189,11 +189,25 @@ has I3 "development banner visible" "$(curl -s -b $JD/p1_dadm.jar $DEV/admin.php
 hasnt I3b "no development banner in production" "$(curl -s -b $JD/p1_adm.jar $PROD/admin.php)" "DEVELOPMENT MODE"
 DT=$(curl -s -b $JD/p1_dadm.jar $DEV/bin.php | grep -o 'csrf: "[a-f0-9]*"' | sed 's/csrf: "//;s/"//')
 sim() { curl -s -m 8 -b $JD/p1_dadm.jar -H 'Content-Type: application/json' -H "X-CSRF-Token: $1" -d "$2" $DEV/bin_api.php; }
-has I4 "simulator without valid CSRF token refused" "$(sim wrong '{"action":"tap","rfid":"9000000002"}')" '"denied"'
-has I5 "tap simulated student works" "$(sim "$DT" '{"action":"tap","rfid":"9000000002"}')" '"ok":true'
-has I6 "tap REAL student refused" "$(sim "$DT" '{"action":"tap","rfid":"T1ST0001"}')" 'simulated cards'
+# Phase 3: one complete simulated disposal through the simulator API (same state machine as the hardware). simflow <jar> <csrf> <base> <uid> [label]
+sf_get(){ printf '%s' "$1" | grep -o "\"$2\":\"[^\"]*\"" | head -1 | sed "s/\"$2\":\"//;s/\"$//"; }
+simflow(){ local jar=$1 tok=$2 base=$3 uid=$4 label=${5:-Plastic bottle} r ref cat cmd
+  sx(){ curl -s -m 20 -b $jar -c $jar -H 'Content-Type: application/json' -H "X-CSRF-Token: $tok" -d "$1" $base/bin_api.php; }
+  ev(){ echo "t-$(openssl rand -hex 8)"; }
+  r=$(sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"tap\",\"uid\":\"$uid\",\"event_id\":\"$(ev)\"}"); ref=$(sf_get "$r" session_ref)
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"availability\",\"compartments\":{\"bio\":\"available\",\"non\":\"available\",\"rec\":\"available\"},\"event_id\":\"$(ev)\"}" >/dev/null
+  r=$(sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"classify\",\"session_ref\":\"$ref\",\"label\":\"$label\",\"confidence\":0.95,\"event_id\":\"$(ev)\"}"); cat=$(sf_get "$r" category)
+  cmd=$(sf_get "$(sx '{"action":"sim","station":"SIM-01","op":"poll"}')" command_id)
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"ack\",\"command_id\":\"$cmd\",\"result\":\"done\",\"position\":\"open\",\"position_source\":\"simulated\"}" >/dev/null
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"verify\",\"session_ref\":\"$ref\",\"compartment\":\"$cat\",\"event_id\":\"$(ev)\"}" >/dev/null
+  cmd=$(sf_get "$(sx '{"action":"sim","station":"SIM-01","op":"poll"}')" command_id)
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"ack\",\"command_id\":\"$cmd\",\"result\":\"done\",\"position\":\"closed\",\"position_source\":\"simulated\"}"; }
+docker exec segbin-p1-dev php tools/device.php seed-sim >/dev/null 2>&1   # simulated station SIM-01 (Phase 3)
+has I4 "simulator without valid CSRF token refused" "$(sim wrong '{"action":"sim","op":"tap","uid":"9000000002","event_id":"p1-i4-000001"}')" '"denied"'
+has I5 "tap simulated student works (disposal session started)" "$(sim "$DT" '{"action":"sim","op":"tap","uid":"9000000002","event_id":"p1-i5-000001"}')" '"ok":true'
+has I6 "tap REAL student refused at the simulated station" "$(sim "$DT" '{"action":"sim","op":"tap","uid":"T1ST0001","event_id":"p1-i6-000001"}')" 'card_not_allowed_here'
 r=$(sim "$DT" '{"action":"deposit","rfid":"T1ST0001","chosen":"rec","item":"Plastic bottle"}'); has I7 "deposit for REAL student refused" "$r" '"ok":false'
-r=$(sim "$DT" '{"action":"deposit","rfid":"9000000002","chosen":"rec","item":"Plastic bottle"}'); has I8 "simulated deposit accepted for simulated student" "$r" '"status":"accepted"'
+r=$(simflow $JD/p1_dadm.jar "$DT" $DEV 9000000002 'Plastic bottle'); has I8 "complete simulated disposal session for the simulated student" "$r" '"state":"COMPLETED"'
 chk I9 "real student's balance still unchanged" "$pts0" "$(sqlq "SELECT points FROM users WHERE email='stud1@test.local'")"
 chk I10 "points went to the simulated account only" 10 "$(sqlq "SELECT points FROM users WHERE rfid='9000000002'")"
 r=$(sim "$DT" '{"action":"deposit","rfid":"9000000002","chosen":"rec","actual":"rec"}'); has I11 "browser-supplied category is ignored (needs a known item)" "$r" '"ok":false'
@@ -240,7 +254,7 @@ chk L6 "student cannot reach form.php POST" 403 "$(code -b $JD/p1_stu.jar -d 'x=
 thr_clear; login $PROD $JD/p1_stu.jar stud1@test.local "$STUPW" >/dev/null
 echo "=== M. Regression: student dashboard, rewards, alerts, admin approvals (prod container)"
 PT=$(csrf_of $PROD $JD/p1_adm.jar points.php)   # Phase 2: balances change only through an audited ledger adjustment
-curl -s -o /dev/null -b $JD/p1_adm.jar -c $JD/p1_adm.jar -d "csrf=$PT&act=adjust&user_id=$SID&delta=120&reason=regression+fixture&rk=$(openssl rand -hex 16)" $PROD/points.php
+curl -s -o /dev/null -b $JD/p1_adm.jar -c $JD/p1_adm.jar -d "csrf=$PT&act=adjust&password=$ADMPW&confirm=1&user_id=$SID&delta=120&reason=regression+fixture&rk=$(openssl rand -hex 16)" $PROD/points.php
 KID=$(sqlq "SELECT id FROM rewards WHERE code='kit'"); curl -s -o /dev/null -b $JD/p1_adm.jar -c $JD/p1_adm.jar -d "csrf=$PT&act=stock&id=$KID&pool=real&delta=10&reason=regression+fixture" $PROD/rewards.php
 UT=$(csrf_of $PROD $JD/p1_stu.jar user.php)
 has M1 "student dashboard shows EcoPoints" "$(curl -s -b $JD/p1_stu.jar $PROD/user.php)" "120 EcoPoints"

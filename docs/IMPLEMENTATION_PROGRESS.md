@@ -8,7 +8,7 @@ Guides: `docs/PHASE1_SECURITY.md` (Phase 1), `docs/PHASE2_POINTS.md` (Phase 2, d
 |---|---|
 | 1 Security and foundation | **Complete.** |
 | 2 Points and rewards | **Finalized (2026-12-01), local checkpoint commit.** Accepted conditionally: not verified in a real browser, on XAMPP, or on the group member's laptop. |
-| 3 Smart bin backend | See the Phase 3 section (branch `phase-3-smart-bin-backend`) |
+| 3 Smart bin backend | **Implemented and tested in software** (branch `phase-3-smart-bin-backend`, local commit, not pushed/merged). No hardware connected; real students cannot earn from the bin yet. |
 | 4 Ultrasonic and reporting | Not started |
 | 5 AI and kiosk | Not started |
 | 6 Simulation and QA | Not started |
@@ -160,3 +160,47 @@ Resolved on this laptop: stale container environment (recreated, BIN_KEY gone, i
   penalties only by an administrator for confirmed deliberate abuse with reason and evidence reference.
 - Points 5 / 3 / 10, daily limit off, development penalties 10 / 20; production penalties and stock set by an administrator.
 - Manual adjustments: password re-authentication, explicit confirmation, reason, atomic audit (no second administrator).
+
+## Phase 3: smart-bin backend (2026-12-01)
+Guides: `docs/PHASE3_SMART_BIN.md` (deploy, rollback, files), `docs/HARDWARE_INTEGRATION.md` (API contract, signing, error
+codes, state diagram, firmware rules, network/security limits, open hardware decisions).
+- **Devices:** registry (`devices`, `stations`, `compartments`); per-device credential derived from `DEVICE_CRED_KEY` (none
+  stored); HMAC-SHA256 signed requests, nonce replay protection, 120 s timestamp window, per-device rate limit, failed-auth
+  throttle that never locks out a correctly signed device; enable / disable / revoke / rotate; simulated and physical identities
+  separate; credentials only printed by `tools/device.php`, never in a browser.
+- **Sessions:** server-side state machine (RFID_VALIDATED ... COMPLETED / REJECTED / CANCELLED / EXPIRED / FAILED / NEEDS_REVIEW),
+  whitelist of transitions, station row lock serialising every event, one active session per station and per student enforced
+  by UNIQUE keys, configurable timeouts enforced on every request and by the scheduler, append-only evidence trail, informational
+  suspicious-activity flags (never automatic penalties).
+- **Commands:** persistent queue, one open and one close per session (UNIQUE), expiry, re-delivery of the same id, idempotent
+  acknowledgements, conflicts -> NEEDS_REVIEW; acknowledgement kept separate from lid-position evidence.
+- **Classification:** backend label mapping, unknown / low-confidence / ambiguous refused, 3 attempts, one item per session;
+  devices may only send *simulated* labels in development; production labels must come from `disposal_classify_backend()` (Phase 5).
+- **Availability:** fail closed (unknown, stale, full, fault, student-reported full, lid open, command pending); visible, audited
+  development bypass for simulated stations only.
+- **Verification and points:** points only from FINALIZING with a trusted verification and a sensor-confirmed close, exactly
+  once (`earn:session:<ref>`); `PHYSICAL_VERIFICATION_TRUSTED` is empty and `VERIFIED_DISPOSAL_ENABLED` stays false.
+- **Recovery:** device offline / command timeouts / failed open or close / no lid evidence / ESP32 restart (boot_id) / server
+  restart; uncertain physical states -> NEEDS_REVIEW, released only by an administrator who confirms the inspection.
+- **Simulator** rebuilt on the same `device_dispatch()`; old `bin_api.php` tap/deposit answer 410.
+- **Manual adjustments:** password re-authentication (throttled), explicit confirmation, reason, atomic audit.
+- Live dev DB: migration 003 applied (backup first), `DEVICE_CRED_KEY` in `.env`, simulated station SIM-01 seeded.
+
+### Phase 3 test evidence (branch `phase-3-smart-bin-backend`)
+| Suite | Result |
+|---|---|
+| `tests/phase3.sh` (acceptance items 1-27, signed real HTTP, parallel requests) | **191 passed, 0 failed** (two full runs) |
+| `tests/phase1.sh` (ported: legacy endpoint 410, simulator sessions, adjustment re-auth) | **228 passed, 0 failed** |
+| `tests/phase2.sh` (ported likewise) | **264 passed, 0 failed** |
+| `tests/rollback.sh` with `P2_REF=c8f27b9` (B: Phase 2 -> Phase 1 -> back; C: Phase 3 -> Phase 2 code -> back) | **29 passed, 0 failed** |
+| `tests/scheduler.sh` | **15 passed, 0 failed** |
+Failed runs on the way: rollback group B failed 9 checks on this branch because it used the current (schema 003) code against
+a DB migrated only to 002 (tools correctly refused); the test now uses the Phase 2 checkpoint code for group B.
+
+### Not tested / limitations (Phase 3)
+- No ESP32, RFID reader, servo, lid or deposit sensor, ultrasonic, camera kiosk or Roboflow detection was connected.
+- Physical stations cannot complete a paid disposal: by design until a verification sensor is chosen, implemented and tested.
+- Plain HTTP on port 8080 (TLS not set up): acceptable only on an isolated network (see the hardware doc, section 11).
+- `DEVICE_CRED_KEY` in `.env` is a single master secret for all device credentials; a leaked `.env` means rotating everything.
+- Server-side inference for production classification (Phase 5) and fill-level computation (Phase 4) are not implemented.
+- Simulator UI and the new admin page were exercised over HTTP, not clicked in a real browser.

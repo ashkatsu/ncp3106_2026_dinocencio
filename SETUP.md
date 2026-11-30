@@ -194,10 +194,26 @@ The simulator and the simulated cards (`9000000001`-`9000000004`) exist only whe
 ```powershell
 docker compose exec web php tools/card.php seed-dev    # creates simulated cards and prints their one-time codes
 ```
-Register those cards on the login page with the printed codes. Then, as admin, open **Bin simulator**. It works only for administrators and only for simulated accounts, so it can never change a real student's points. Optional sample rewards for simulated accounts: `docker compose exec web php tools/seed_dev_rewards.php`. Simulated accounts are kept for development; in production they cannot log in and are excluded from all totals (see `docs/PHASE2_POINTS.md`).
+Register those cards on the login page with the printed codes. Then create the simulated bin once (needs the device key, 7e):
+```powershell
+docker compose exec web php tools/device.php seed-sim    # simulated station SIM-01 + simulated ESP32 and camera kiosk
+```
+As admin, open **Bin simulator**. It plays the simulated ESP32 and camera kiosk step by step against the real disposal-session
+backend (or "Run a complete successful disposal"). It works only for administrators, only in development mode, only with
+simulated cards at simulated stations, so it can never change a real student's points. Optional sample rewards for simulated
+accounts: `docker compose exec web php tools/seed_dev_rewards.php`. Simulated accounts are kept for development; in production
+they cannot log in and are excluded from all totals (see `docs/PHASE2_POINTS.md`).
 
-### 7e. The ESP32 / hardware endpoints
-They are intentionally **disabled** (they answer HTTP 503) until the authenticated disposal-session backend is built. Nothing else on the site depends on them.
+### 7e. The ESP32 / camera kiosk (Phase 3 device API)
+Hardware talks only to `device_api.php`, with its **own credential per device** (signed requests). Once per installation:
+```powershell
+docker compose exec web php tools/device.php keygen     # copy the DEVICE_CRED_KEY=... line into .env (private, never in Git)
+```
+Then register stations and devices and issue credentials as described in `docs/HARDWARE_INTEGRATION.md` (section 2). The
+admin page **Stations and devices** shows stations, compartments, devices (online/offline, firmware, faults), every disposal
+session with its evidence, and sessions that **need review**. Credentials are only ever printed on the server console.
+**No physical hardware has been connected or tested yet**, and real students cannot earn points from the bin until a physical
+deposit verification sensor is implemented and tested (`docs/HARDWARE_INTEGRATION.md`, section 10).
 
 ## 8. Test the camera and AI detection
 
@@ -237,17 +253,16 @@ docker compose down                   # stop everything, keep data
 
 ## 10. Remaining work (hardware phase)
 
-- Connect the **RFID reader + ESP32** to `bin_api.php`, and find the real card UIDs (see `docs/HARDWARE_INTEGRATION.md`).
-- Decide the format of the real UIDs (the site now accepts 4 to 32 letters or digits, stored as the reader prints them).
-- Map Roboflow labels to the three bins (bio / non / rec) and feed the result into the deposit flow. Today detections are only displayed.
-- Decide how the detected category reaches the ESP32 (the detection runs on the PC).
-- LED, buzzer and servo control.
-- Live (continuous) camera detection.
+- Firmware for the **ESP32** against `device_api.php` (contract, signing, flow and safety rules: `docs/HARDWARE_INTEGRATION.md`).
+- Hardware decisions listed in `docs/HARDWARE_INTEGRATION.md` section 13 (deposit verification sensor, lid sensors, obstruction
+  detection, servo mapping, RFID UID format, network/TLS).
+- Ultrasonic fill levels (Phase 4) and the server-side camera inference that classifies the item for a session (Phase 5).
 - Reconcile the rebuilt database file with the original (`docs/DB_RECONSTRUCTION.md`).
-- Keep `APP_ENV=production` on the real bin. The old shared `BIN_KEY` no longer exists; device credentials come with the session backend (Phase 3).
+- Keep `APP_ENV=production` on the real bin. The old shared `BIN_KEY` no longer exists; each device has its own credential.
 
 ## Security reminders
-- Never commit or share `.env`. Anyone with the Roboflow API key can use your Roboflow account.
+- Never commit or share `.env`. Anyone with the Roboflow API key can use your Roboflow account; anyone with `DEVICE_CRED_KEY`
+  can impersonate every bin.
 - If the key is ever shown publicly, create a new key in Roboflow and delete the old one.
 - The inference server has no login. The compose file publishes it on `127.0.0.1` only. If it runs on another PC, allow only the web PC's address through that PC's firewall and never expose port 9001 to the network.
 - Keep database backups outside the project folder (default `..\segbin_backups`). Never commit them.

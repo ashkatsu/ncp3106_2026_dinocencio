@@ -28,8 +28,9 @@ const PENALTY_TYPES = [
   'disposal_cheating' => ['label' => 'Confirmed deliberate disposal cheating', 'setting' => 'penalty_disposal_cheating', 'dev' => 20],
 ];
 
-/* Phase 3 switch. Earnings for REAL accounts stay off until the verified disposal-session backend exists. Until then only
-   simulated accounts can earn, and only through the development simulator. Do not turn this on without Phase 3. */
+/* Real-account earning switch. Phase 3 built the verified disposal-session backend (lib/disposal.php), but the PHYSICAL deposit
+   verification sensor is not chosen, implemented or tested yet (PHYSICAL_VERIFICATION_TRUSTED is empty). Until it is, only
+   simulated sessions earn, in development mode. Turn this on only together with a trusted, TESTED verification source. */
 const VERIFIED_DISPOSAL_ENABLED = false;
 
 /* key => [label, min, max, may be empty (= not configured)] */
@@ -42,9 +43,19 @@ const SETTINGS = [
   'penalty_disposal_cheating' => ['Penalty: confirmed deliberate disposal cheating (empty = not configured)', 1, 100000, true],
   'redeem_pending_days'       => ['Days a pending request waits for review before it expires', 1, 60, false],
   'redeem_claim_days'         => ['Days an approved reward can be claimed before it expires', 1, 60, false],
+  /* Phase 3: disposal sessions (seconds / percent) */
+  'disposal_detect_seconds'   => ['Bin: seconds to show the item after the card tap', 10, 600, false],
+  'disposal_open_seconds'     => ['Bin: seconds for the bin to confirm a compartment opened', 5, 120, false],
+  'disposal_deposit_seconds'  => ['Bin: seconds to drop the item once the compartment is open', 5, 300, false],
+  'disposal_close_seconds'    => ['Bin: seconds for the bin to confirm the compartment closed', 5, 120, false],
+  'classify_min_confidence'   => ['Bin: minimum classification confidence (percent)', 1, 100, false],
+  'classify_max_attempts'     => ['Bin: refused classifications before a session ends', 1, 10, false],
+  'availability_max_age_seconds' => ['Bin: seconds a compartment availability report stays valid', 30, 3600, false],
 ];
 const SETTING_DEFAULTS = ['points_bio' => '5', 'points_non' => '3', 'points_rec' => '10', 'daily_earn_cap' => '0', 'penalty_false_report' => '',
-  'penalty_disposal_cheating' => '', 'redeem_pending_days' => '7', 'redeem_claim_days' => '7'];
+  'penalty_disposal_cheating' => '', 'redeem_pending_days' => '7', 'redeem_claim_days' => '7',
+  'disposal_detect_seconds' => '60', 'disposal_open_seconds' => '20', 'disposal_deposit_seconds' => '30', 'disposal_close_seconds' => '20',
+  'classify_min_confidence' => '60', 'classify_max_attempts' => '3', 'availability_max_age_seconds' => '300'];
 
 function settings_all($fresh = false) {
   global $pdo; static $c = null;
@@ -139,9 +150,10 @@ function balances($pdo, $uid) {
 }
 
 /* ---------- earning (disposals) ----------
-   Called inside tx() with the user locked and the deposit row already inserted. Phase 3 will call this for VERIFIED disposals
-   only. Today: simulated accounts in development mode only. Returns [ledger id or null, points awarded]. */
-function ledger_earn($pdo, array &$user, $cat, $depositId) {
+   Called inside tx() with the user locked and the deposit row already inserted, ONLY by ds_finalize() (lib/disposal.php) for a
+   COMPLETED disposal session with trusted verification. $ref = 'earn:session:<DS-reference>': UNIQUE, so one session can never
+   be paid twice. Real accounts additionally need VERIFIED_DISPOSAL_ENABLED. Returns [ledger id or null, points awarded]. */
+function ledger_earn($pdo, array &$user, $cat, $depositId, $ref = null) {
   if (!(int)$user['is_simulated'] && !VERIFIED_DISPOSAL_ENABLED) throw new LedgerError('Earning points for real accounts is disabled until verified disposal sessions exist (Phase 3).');
   if ((int)$user['is_simulated'] && !dev_mode()) throw new LedgerError('Simulated earnings exist only in development mode.');
   $pts = cat_points($cat);
@@ -151,26 +163,39 @@ function ledger_earn($pdo, array &$user, $cat, $depositId) {
     $pts = max(0, min($pts, $cap - $today));
   }
   if ($pts <= 0) return [null, 0];
-  $id = ledger_post($pdo, $user, 'earn', $pts, 'earn:deposit:' . (int)$depositId,
+  $id = ledger_post($pdo, $user, 'earn', $pts, $ref ?? ('earn:deposit:' . (int)$depositId),
     ['deposit_id' => (int)$depositId, 'reason' => CATS[$cat]['name'] . ' item accepted' . ((int)$user['is_simulated'] ? ' (simulated)' : '')]);
   return [$id, $pts];
 }
 
-/* ---------- administrator adjustment ---------- */
-function ledger_adjust($adminId, $uid, $delta, $reason, $rk) {
+/* ---------- re-authentication of the logged-in administrator (manual balance changes) ----------
+   Checks the password against the database (the session alone is not enough). 5 wrong passwords in 15 minutes lock it. */
+function admin_reauth($adminId, $password) {
+  global $pdo;
+  $bucket = 'reauth:' . (int)$adminId;
+  if (throttle_count($pdo, $bucket, 900) >= 5) throw new LedgerError('Too many wrong passwords. Wait 15 minutes before trying again.');
+  if ($password === '') throw new LedgerError('Enter your password to confirm it is you.');
+  $hash = val($pdo, "SELECT password_hash FROM users WHERE id = ? AND role = 'admin' AND status = 'active'", [(int)$adminId]);
+  if (!$hash || !password_verify($password, $hash)) { throttle_hit($pdo, $bucket); audit('reauth_failed', 'user', $adminId); throw new LedgerError('Wrong password. Nothing was changed.'); }
+  throttle_clear($pdo, $bucket);
+}
+
+/* ---------- administrator adjustment ----------
+   The caller (points.php) has already re-authenticated the administrator's password and checked the explicit confirmation. */
+function ledger_adjust($adminId, $uid, $delta, $reason, $rk, $reauthenticated = false) {
   $delta = (int)$delta; $reason = trim((string)$reason);
   if (!is_request_key($rk)) throw new LedgerError('This form has expired. Reload the page and try again.');
   if ($delta === 0 || abs($delta) > 100000) throw new LedgerError('Enter a change between -100000 and 100000 (not 0).');
   if (strlen($reason) < 5) throw new LedgerError('Give a reason of at least 5 characters.');
   if ((int)$uid === (int)$adminId) throw new LedgerError('You cannot adjust your own balance. Ask another administrator.');
   try {
-    return tx(function ($pdo) use ($uid, $delta, $reason, $rk) {
+    return tx(function ($pdo) use ($uid, $delta, $reason, $rk, $reauthenticated) {
       $u = lock_user($pdo, $uid);
       guard_sim_target($u);
       if ($u['role'] !== 'student') throw new LedgerError('Points belong to student accounts only.');
       if ((int)$u['points'] + $delta < 0) throw new LedgerError('That would make the balance negative (available: ' . (int)$u['points'] . ').');
       $id = ledger_post($pdo, $u, 'adjustment', $delta, 'adj:' . $rk, ['reason' => $reason]);
-      audit_tx('points_adjusted', 'user', $uid, ['delta' => $delta, 'balance_after' => (int)$u['points'], 'ledger_id' => $id, 'reason' => $reason]);
+      audit_tx('points_adjusted', 'user', $uid, ['delta' => $delta, 'balance_after' => (int)$u['points'], 'ledger_id' => $id, 'reason' => $reason] + ($reauthenticated ? ['reauthenticated' => true, 'confirmed' => true] : []));
       return (int)$u['points'];
     });
   } catch (PDOException $e) {

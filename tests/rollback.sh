@@ -42,9 +42,11 @@ SQL
 }
 
 echo "=== B. Phase 2 -> Phase 1 code (WebApp $P1_REF) -> Phase 2 again"
+# group B tests the PHASE 2 code against Phase 1. On a later branch (migration 003 exists) that code is the Phase 2 checkpoint.
+if [ -f migrations/003_phase3_disposal_sessions.sql ]; then [ -n "$P2_REF" ] || { echo "set P2_REF=<Phase 2 checkpoint commit>"; exit 1; }; CUR=$(export_ref p2b "$P2_REF"); else CUR="$ROOT"; fi
 sqlx "" "CREATE DATABASE $DB CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 sed "s/\`segbin_db\`/\`$DB\`/g" "$BACKUP_SQL" | sqlin ""
-o=$(cli "$ROOT" $DB php tools/migrate.php --to=002); has B1 "scratch DB migrated to 002 with the current code" "$o" "002 applied"
+o=$(cli "$CUR" $DB php tools/migrate.php --to=002); has B1 "scratch DB migrated to 002 with the current code" "$o" "002 applied"
 fixture $DB
 chk B2 "fixture: 300 points through the ledger" "300 300" "$(sqlx $DB "SELECT CONCAT(points,' ',(SELECT SUM(delta) FROM points_ledger WHERE user_id=201)) FROM users WHERE id=201")"
 chk B3 "Phase 2 triggers present before the rollback" 6 "$(sqlx $DB "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='$DB'")"
@@ -62,16 +64,16 @@ chk B8 "old code changed the balance directly (300 -> 200), request has no Phase
 chk B9 "ledger and audit stay append-only while rolled back" "refused" "$(sqlx $DB "DELETE FROM points_ledger WHERE user_id=201" 2>&1 | grep -q 'append-only' && echo refused)"
 docker stop rb-old >/dev/null
 true   # roll forward with the documented command
-o=$(cli "$ROOT" $DB php tools/migrate.php --reapply=002 --to=002); has B10 "roll forward: migrate.php --reapply=002 re-applies it" "$o" "002 applied"
+o=$(cli "$CUR" $DB php tools/migrate.php --reapply=002 --to=002); has B10 "roll forward: migrate.php --reapply=002 re-applies it" "$o" "002 applied"
 chk B11 "balance triggers restored" 2 "$(sqlx $DB "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='$DB' AND TRIGGER_NAME LIKE 'users_points%'")"
 chk B12 "request made while rolled back became a legacy request with an RD-L reference (never charged again)" "1 1" "$(sqlx $DB "SELECT CONCAT(legacy,' ',reference LIKE 'RD-L%') FROM redeems WHERE user_id=201")"
-o=$(cli "$ROOT" $DB php tools/reconcile.php; echo "exit=$?"); has B13 "reconcile detects the balance changed without the ledger (exit 1)" "$o" "exit=1"; has B13b "...and names the account and both values" "$o" "\"id\":201,\"full_name\":\"Rita Rollback\",\"cached\":200,\"ledger\":\"300\""
-o=$(cli "$ROOT" $DB php tools/reconcile.php --book-rollback-differences --reason=x); has B14 "booking needs a real reason" "$o" "at least 10 characters"
-o=$(cli "$ROOT" $DB php tools/reconcile.php --book-rollback-differences "--reason=rollback test 1 Dec"; echo "exit=$?"); has B15 "roll-forward booking: -100 booked" "$o" "booked -100 for account 201"; has B15b "consistent afterwards (exit 0)" "$o" "exit=0"
+o=$(cli "$CUR" $DB php tools/reconcile.php; echo "exit=$?"); has B13 "reconcile detects the balance changed without the ledger (exit 1)" "$o" "exit=1"; has B13b "...and names the account and both values" "$o" "\"id\":201,\"full_name\":\"Rita Rollback\",\"cached\":200,\"ledger\":\"300\""
+o=$(cli "$CUR" $DB php tools/reconcile.php --book-rollback-differences --reason=x); has B14 "booking needs a real reason" "$o" "at least 10 characters"
+o=$(cli "$CUR" $DB php tools/reconcile.php --book-rollback-differences "--reason=rollback test 1 Dec"; echo "exit=$?"); has B15 "roll-forward booking: -100 booked" "$o" "booked -100 for account 201"; has B15b "consistent afterwards (exit 0)" "$o" "exit=0"
 chk B16 "balance NOT changed again by the booking (still 200 = ledger sum)" "200 200" "$(sqlx $DB "SELECT CONCAT(points,' ',(SELECT SUM(delta) FROM points_ledger WHERE user_id=201)) FROM users WHERE id=201")"
-o=$(cli "$ROOT" $DB php tools/reconcile.php --book-rollback-differences "--reason=rollback test 1 Dec"); has B17 "running the booking again books nothing" "$o" "0 account(s) booked"
+o=$(cli "$CUR" $DB php tools/reconcile.php --book-rollback-differences "--reason=rollback test 1 Dec"); has B17 "running the booking again books nothing" "$o" "0 account(s) booked"
 chk B18 "booking audited" 1 "$(sqlx $DB "SELECT COUNT(*) FROM audit_log WHERE action='ledger_rollforward_booked'")"
-web rb-new 8092 "$ROOT" $DB; waitweb http://localhost:8092
+web rb-new 8092 "$CUR" $DB; waitweb http://localhost:8092
 J2=$WD/rita_new.jar; jpost http://localhost:8092/auth.php $J2 '{"action":"login","id":"rita@rb.local","password":"'$PW'"}' >/dev/null
 r=$(curl -s -m 20 -b $J2 http://localhost:8092/user.php); has B19 "current code serves the rolled-forward account" "$r" "You have 200 EcoPoints"
 docker stop rb-new >/dev/null

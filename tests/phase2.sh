@@ -18,12 +18,13 @@ CONTAINERS="segbin-p2-dev segbin-p2-prod segbin-p2-idle segbin-p2-app segbin-p2-
 DBS="segbin_p2_fix segbin_p2_int segbin_p2_tmp"
 SVOL=segbin_p2_sessions
 STU='Stud3nt-Passw0rd'; ADM='Adm1n-Passw0rd'
+P2KEY=$(openssl rand -hex 32)   # DEVICE_CRED_KEY of the test containers (Phase 3)
 
 dbpass() { docker exec $DBC printenv MARIADB_ROOT_PASSWORD; }
 sqlx() { docker exec $DBC sh -c "mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\" -N $1 -e \"$2\""; }
 sqlin() { docker exec -i $DBC sh -c "mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\" -N $1"; }   # SQL on stdin (no shell expansion)
 sqlq() { sqlx $DB "$1"; }
-runweb() { local name=$1 port=$2; shift 2; docker run -d --rm --name "$name" --network $NET -p "$port:80" -v "$ROOT:/var/www/html" -e DB_HOST=db -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production "$@" $IMG >/dev/null; }
+runweb() { local name=$1 port=$2; shift 2; docker run -d --rm --name "$name" --network $NET -p "$port:80" -v "$ROOT:/var/www/html" -e DB_HOST=db -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production -e DEVICE_CRED_KEY=$P2KEY "$@" $IMG >/dev/null; }
 mig() { local d=$1; shift; docker run --rm --network $NET -v "$ROOT:/var/www/html" -w /var/www/html -e DB_HOST=db -e DB_NAME=$d -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production $IMG php tools/migrate.php "$@" 2>&1; }
 clidb() { local d=$1; shift; docker run --rm --network $NET -v "$ROOT:/var/www/html" -w /var/www/html -e DB_HOST=db -e DB_NAME=$d -e DB_USER=root -e DB_PASS="$(dbpass)" -e APP_ENV=production "$@" 2>&1; }
 waitweb() { for i in $(seq 1 40); do [ "$(curl -s -o /dev/null -w '%{http_code}' -m 2 "$1/login.html")" = 200 ] && return 0; sleep 0.5; done; echo "container at $1 did not start"; }
@@ -249,7 +250,7 @@ sqlq "UPDATE redeems SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE id=$DX" >/
 code -b $JD/p2_dave_1.jar -c $JD/p2_dave_1.jar $PROD/user.php >/dev/null
 chk X8 "overdue APPROVED reward expires on a page load too (no scheduler needed), refunded once" "expired $((B0+100)) 1" "$(sqlq "SELECT status FROM redeems WHERE id=$DX") $(pts 104) $(nled "kind='refund' AND redeem_id=$DX")"
 ap rewards.php "act=stock&id=$KIT&pool=real&delta=6&reason=delivery" >/dev/null
-ap points.php "act=adjust&user_id=104&delta=300&reason=race+test+fixture&rk=$(rk)" >/dev/null
+ap points.php "act=adjust&password=$ADM&confirm=1&user_id=104&delta=300&reason=race+test+fixture&rk=$(rk)" >/dev/null
 RJ=(); for i in 1 2 3; do thr_clear; login $PROD $JD/p2_ra_$i.jar admin@p2.local "$ADM" >/dev/null; RJ+=("$(csrf_of $PROD $JD/p2_ra_$i.jar admin.php)"); done
 for round in 1 2 3; do
   TDV=$(csrf_of $PROD $JD/p2_dave_1.jar user.php); post $PROD $JD/p2_dave_1.jar "$TDV" user_action.php "act=redeem&reward=kit&rk=$(rk)" >/dev/null
@@ -286,7 +287,7 @@ B=$(pts 101); TP=$TA
 r=$(ap points.php "act=penalty&user_id=101&type=false_report&incident=RPT-1&reason=confirmed+fake+report&confirmed=1"); has P1 "production: penalty refused while its amount is not configured" "$r" "not+configured"
 r=$(apd points.php "act=penalty&user_id=106&type=false_report&incident=SIM-1&reason=dev+test+penalty&confirmed=1"); has P2 "development: suggested amount (10) used for a simulated account" "$r" "requested+10"
 r=$(ap points.php "act=settings&penalty_false_report=10&penalty_disposal_cheating=20"); has P3 "admin configures production penalty amounts" "$r" "msg="
-r=$(ap points.php "act=adjust&user_id=101&delta=$((4 - B))&reason=test+fixture+balance&rk=$(rk)"); has P4 "audited adjustment (fixture: balance 4)" "$r" "msg="
+r=$(ap points.php "act=adjust&password=$ADM&confirm=1&user_id=101&delta=$((4 - B))&reason=test+fixture+balance&rk=$(rk)"); has P4 "audited adjustment (fixture: balance 4)" "$r" "msg="
 r=$(ap points.php "act=penalty&user_id=101&type=false_report&incident=RPT-1&reason=confirmed+fake+report"); has P5 "penalty without the 'verified deliberate' confirmation refused" "$r" "err="
 r=$(ap points.php "act=penalty&user_id=101&type=false_report&incident=RPT-1&reason=confirmed+fake+report&confirmed=1"); has P6 "penalty applied" "$r" "msg="
 chk P7 "capped at the available balance: requested 10, deducted 4, balance 0 (no debt)" "10 -4 0" "$(sqlq "SELECT CONCAT(requested,' ',delta,' ',balance_after) FROM points_ledger WHERE kind='penalty' AND user_id=101")"
@@ -297,16 +298,16 @@ PEN=$(sqlq "SELECT id FROM points_ledger WHERE kind='penalty' AND user_id=101 AN
 r=$(ap points.php "act=reverse&entry=$PEN&reason=appeal+accepted"); has P10 "penalty reversed" "$r" "msg="
 r=$(ap points.php "act=reverse&entry=$PEN&reason=appeal+accepted"); has P11 "second reversal of the same entry refused" "$r" "already+reversed"
 chk P12 "balance 4 again, exactly one reversal" "4 1" "$(pts 101) $(nled "kind='reversal' AND reverses_id=$PEN")"
-ap points.php "act=adjust&user_id=101&delta=50&reason=bonus+to+be+reversed&rk=$(rk)" >/dev/null; ADJ=$(sqlq "SELECT id FROM points_ledger WHERE kind='adjustment' AND user_id=101 ORDER BY id DESC LIMIT 1")
-ap points.php "act=adjust&user_id=101&delta=-54&reason=spend+everything+fixture&rk=$(rk)" >/dev/null
+ap points.php "act=adjust&password=$ADM&confirm=1&user_id=101&delta=50&reason=bonus+to+be+reversed&rk=$(rk)" >/dev/null; ADJ=$(sqlq "SELECT id FROM points_ledger WHERE kind='adjustment' AND user_id=101 ORDER BY id DESC LIMIT 1")
+ap points.php "act=adjust&password=$ADM&confirm=1&user_id=101&delta=-54&reason=spend+everything+fixture&rk=$(rk)" >/dev/null
 r=$(ap points.php "act=reverse&entry=$ADJ&reason=undo+bonus"); has P13 "reversal that would make the balance negative is refused" "$r" "negative"
 chk P13b "balance still 0, entry not reversed" "0 0" "$(pts 101) $(nled "reverses_id=$ADJ")"
-ap points.php "act=adjust&user_id=101&delta=4&reason=restore+fixture&rk=$(rk)" >/dev/null
-r=$(ap points.php "act=adjust&user_id=101&delta=-999&reason=too+much&rk=$(rk)"); has P14 "adjustment below zero refused" "$r" "negative"
-K=$(rk); ap points.php "act=adjust&user_id=105&delta=7&reason=duplicate+test&rk=$K" >/dev/null; r=$(ap points.php "act=adjust&user_id=105&delta=7&reason=duplicate+test&rk=$K")
+ap points.php "act=adjust&password=$ADM&confirm=1&user_id=101&delta=4&reason=restore+fixture&rk=$(rk)" >/dev/null
+r=$(ap points.php "act=adjust&password=$ADM&confirm=1&user_id=101&delta=-999&reason=too+much&rk=$(rk)"); has P14 "adjustment below zero refused" "$r" "negative"
+K=$(rk); ap points.php "act=adjust&password=$ADM&confirm=1&user_id=105&delta=7&reason=duplicate+test&rk=$K" >/dev/null; r=$(ap points.php "act=adjust&password=$ADM&confirm=1&user_id=105&delta=7&reason=duplicate+test&rk=$K")
 has P15 "same adjustment submitted twice: recorded once" "$r" "already+recorded"; chk P15b "one row" 1 "$(nled "kind='adjustment' AND user_id=105 AND reason='duplicate test'")"
-r=$(ap points.php "act=adjust&user_id=$AID&delta=50&reason=self+service&rk=$(rk)"); has P16 "admin cannot adjust their own balance" "$r" "own+balance"
-r=$(ap points.php "act=adjust&user_id=101&delta=5&reason=x&rk=$(rk)"); has P17 "adjustment needs a real reason" "$r" "err=Give+a+reason"
+r=$(ap points.php "act=adjust&password=$ADM&confirm=1&user_id=$AID&delta=50&reason=self+service&rk=$(rk)"); has P16 "admin cannot adjust their own balance" "$r" "own+balance"
+r=$(ap points.php "act=adjust&password=$ADM&confirm=1&user_id=101&delta=5&reason=x&rk=$(rk)"); has P17 "adjustment needs a real reason" "$r" "err=Give+a+reason"
 chk P18 "penalty audited with requested and actual amounts" 1 "$(sqlq "SELECT COUNT(*) FROM audit_log WHERE action='penalty_applied' AND target_id='101' AND JSON_VALUE(detail, '$.requested') = 10 AND JSON_VALUE(detail, '$.actual') = 4")"
 thr_clear; login $PROD $JD/p2_alice.jar alice@p2.local "$STU" >/dev/null; pg=$(page $JD/p2_alice.jar $PROD/user.php)
 has P19 "student sees penalty history with the documented reason" "$pg" "Confirmed deliberate false report (incident RPT-1): confirmed fake report"
@@ -315,12 +316,12 @@ has P21 "student sees the transaction history (refund, reservation, reversal)" "
 
 echo "=== A. Authorization (points, inventory, settings)"
 TS=$(csrf_of $PROD $JD/p2_alice.jar user.php); B0=$(sqlq "SELECT SUM(points) FROM users"); S0=$(stock kit)
-for spec in "points.php|act=adjust&user_id=101&delta=500&reason=hacking+attempt&rk=$(rk)" "points.php|act=settings&points_rec=999" "points.php|act=penalty&user_id=104&type=false_report&incident=X1&reason=hacking&confirmed=1" \
+for spec in "points.php|act=adjust&password=$ADM&confirm=1&user_id=101&delta=500&reason=hacking+attempt&rk=$(rk)" "points.php|act=settings&points_rec=999" "points.php|act=penalty&user_id=104&type=false_report&incident=X1&reason=hacking&confirmed=1" \
             "rewards.php|act=stock&id=$KIT&pool=real&delta=100&reason=hack" "rewards.php|act=update&id=$KIT&name=Free&cost=1" "admin_action.php|act=approve&id=$DX" "points.php|act=reverse&entry=$PEN&reason=hacking"; do
   chk A1 "student POST refused: ${spec%%&*}" 403 "$(curl -s -o /dev/null -w '%{http_code}' -b $JD/p2_alice.jar -d "csrf=$TS&${spec#*|}" "$PROD/${spec%%|*}")"
 done
 for p in points.php rewards.php audit.php; do chk A2 "student cannot open /$p" 403 "$(code -b $JD/p2_alice.jar -c $JD/p2_alice.jar $PROD/$p)"; chk A3 "anonymous redirected from /$p" 302 "$(code $PROD/$p)"; done
-chk A4 "admin POST without CSRF token refused" 403 "$(curl -s -o /dev/null -w '%{http_code}' -b $JA -d "act=adjust&user_id=101&delta=5&reason=no+token+here&rk=$(rk)" $PROD/points.php)"
+chk A4 "admin POST without CSRF token refused" 403 "$(curl -s -o /dev/null -w '%{http_code}' -b $JA -d "act=adjust&password=$ADM&confirm=1&user_id=101&delta=5&reason=no+token+here&rk=$(rk)" $PROD/points.php)"
 chk A5 "balances, stock and settings unchanged by refused requests" "$B0 $S0 10" "$(sqlq "SELECT SUM(points) FROM users") $(stock kit) $(sqlq "SELECT v FROM settings WHERE k='points_rec'")"
 chk A6 "every balance change since migration came from the ledger (cached = ledger sum for all users)" 0 "$(sqlq "SELECT COUNT(*) FROM users u LEFT JOIN (SELECT user_id, SUM(delta) s FROM points_ledger GROUP BY user_id) l ON l.user_id=u.id WHERE u.points <> COALESCE(l.s,0)")"
 
@@ -337,7 +338,21 @@ chk S6c "...ended for good (not usable in development afterwards either)" 302 "$
 thr_clear; login $DEV $JD/p2_sim.jar sim@p2.local "$STU" >/dev/null
 REAL0=$(sqlq "SELECT CONCAT(SUM(points),'/',(SELECT COUNT(*) FROM points_ledger WHERE is_simulated=0)) FROM users WHERE is_simulated=0"); PS0=$(curl -s $PROD/public_stats.php)
 thr_clear; login $DEV $JD/p2_dadm.jar admin@p2.local "$ADM" >/dev/null; DT=$(curl -s -b $JD/p2_dadm.jar -c $JD/p2_dadm.jar $DEV/bin.php | grep -o 'csrf: "[a-f0-9]*"' | sed 's/csrf: "//;s/"//')
-simdep(){ curl -s -m 10 -b $JD/p2_dadm.jar -c $JD/p2_dadm.jar -H 'Content-Type: application/json' -H "X-CSRF-Token: $DT" -d '{"action":"deposit","rfid":"9000000055","chosen":"rec","item":"Plastic bottle"}' $DEV/bin_api.php; }
+# Phase 3: one complete simulated disposal through the simulator API (same state machine as the hardware). simflow <jar> <csrf> <base> <uid> [label]
+sf_get(){ printf '%s' "$1" | grep -o "\"$2\":\"[^\"]*\"" | head -1 | sed "s/\"$2\":\"//;s/\"$//"; }
+simflow(){ local jar=$1 tok=$2 base=$3 uid=$4 label=${5:-Plastic bottle} r ref cat cmd
+  sx(){ curl -s -m 20 -b $jar -c $jar -H 'Content-Type: application/json' -H "X-CSRF-Token: $tok" -d "$1" $base/bin_api.php; }
+  ev(){ echo "t-$(openssl rand -hex 8)"; }
+  r=$(sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"tap\",\"uid\":\"$uid\",\"event_id\":\"$(ev)\"}"); ref=$(sf_get "$r" session_ref)
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"availability\",\"compartments\":{\"bio\":\"available\",\"non\":\"available\",\"rec\":\"available\"},\"event_id\":\"$(ev)\"}" >/dev/null
+  r=$(sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"classify\",\"session_ref\":\"$ref\",\"label\":\"$label\",\"confidence\":0.95,\"event_id\":\"$(ev)\"}"); cat=$(sf_get "$r" category)
+  cmd=$(sf_get "$(sx '{"action":"sim","station":"SIM-01","op":"poll"}')" command_id)
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"ack\",\"command_id\":\"$cmd\",\"result\":\"done\",\"position\":\"open\",\"position_source\":\"simulated\"}" >/dev/null
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"verify\",\"session_ref\":\"$ref\",\"compartment\":\"$cat\",\"event_id\":\"$(ev)\"}" >/dev/null
+  cmd=$(sf_get "$(sx '{"action":"sim","station":"SIM-01","op":"poll"}')" command_id)
+  sx "{\"action\":\"sim\",\"station\":\"SIM-01\",\"op\":\"ack\",\"command_id\":\"$cmd\",\"result\":\"done\",\"position\":\"closed\",\"position_source\":\"simulated\"}"; }
+docker exec segbin-p2-dev php tools/device.php seed-sim >/dev/null 2>&1   # simulated station SIM-01 (Phase 3)
+simdep(){ simflow $JD/p2_dadm.jar "$DT" $DEV 9000000055 "Plastic bottle"; }   # Phase 3: a complete simulated disposal session
 S_0=$(pts 106); simdep >/dev/null; simdep >/dev/null
 chk S7 "simulated deposits earn through the ledger (+10 each, flagged simulated, linked to the deposit)" "$((S_0+20)) 2 2" "$(pts 106) $(nled "kind='earn' AND user_id=106 AND is_simulated=1") $(sqlq "SELECT COUNT(*) FROM deposits d JOIN points_ledger l ON l.id=d.ledger_id WHERE d.user_id=106")"
 TDA=$(csrf_of $DEV $JD/p2_dadm.jar points.php)
@@ -347,7 +362,7 @@ has S8 "daily earning limit (25): third deposit today earns only the remaining 5
 has S8b "daily earning limit reached: next deposit earns 0" "$r2" '"points":0'
 post $DEV $JD/p2_dadm.jar "$TDA" points.php "act=settings&daily_earn_cap=0" >/dev/null
 chk S9 "daily limit disabled again (default)" 0 "$(sqlq "SELECT v FROM settings WHERE k='daily_earn_cap'")"
-r=$(post $DEV $JD/p2_dadm.jar "$TDA" points.php "act=adjust&user_id=106&delta=200&reason=dev+fixture+for+simulated+redemptions&rk=$(rk)"); has S9b "development admin may adjust a simulated balance" "$r" "msg="
+r=$(post $DEV $JD/p2_dadm.jar "$TDA" points.php "act=adjust&password=$ADM&confirm=1&user_id=106&delta=200&reason=dev+fixture+for+simulated+redemptions&rk=$(rk)"); has S9b "development admin may adjust a simulated balance" "$r" "msg="
 pg=$(page $JD/p2_sim.jar $DEV/user.php); TSI=$(csrf_of $DEV $JD/p2_sim.jar user.php)
 has S10 "simulated student sees development rewards in development" "$pg" "Ballpen</h3>"
 has S10b "...and the real rewards with SIMULATED stock (5)" "$pg" "5 in stock"
@@ -363,7 +378,7 @@ hasnt S16 "production student page: no development rewards" "$(page $JD/p2_dave_
 hasnt S17 "production reward admin: development rewards not listed" "$(page $JA $PROD/rewards.php)" "Ballpen"
 hasnt S18 "production request list: simulated request hidden" "$(page $JA "$PROD/admin.php?rs=all")" "$SIMREF"
 r=$(ap admin_action.php "act=approve&id=$SIMID"); has S19 "production admin cannot act on a simulated request" "$r" "development+mode"
-r=$(ap points.php "act=adjust&user_id=106&delta=5&reason=prod+touch+sim&rk=$(rk)"); has S20 "production admin cannot change a simulated balance" "$r" "development+mode"
+r=$(ap points.php "act=adjust&password=$ADM&confirm=1&user_id=106&delta=5&reason=prod+touch+sim&rk=$(rk)"); has S20 "production admin cannot change a simulated balance" "$r" "development+mode"
 r=$(apd admin_action.php "act=approve&id=$SIMID"); has S21 "development admin can handle the simulated request" "$r" "msg="
 chk S22 "real balances and real ledger unchanged by all simulated activity" "$REAL0" "$(sqlq "SELECT CONCAT(SUM(points),'/',(SELECT COUNT(*) FROM points_ledger WHERE is_simulated=0)) FROM users WHERE is_simulated=0")"
 PS1=$(curl -s $PROD/public_stats.php); chk S23 "public statistics unchanged by simulated activity" "$(echo "$PS0" | grep -o '"totals":{[^}]*}')" "$(echo "$PS1" | grep -o '"totals":{[^}]*}')"
@@ -436,7 +451,7 @@ docker rm -f segbin-p2-app >/dev/null 2>&1
 echo "=== Q. Critical admin operations and their audit rows are atomic"
 sqlx $DB "CREATE TRIGGER p2_audit_fail BEFORE INSERT ON audit_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'simulated audit failure'"
 B0=$(pts 104); L0=$(nled 1); S0=$(stock kit); SET0=$(sqlq "SELECT v FROM settings WHERE k='points_bio'")
-c1=$(ap points.php "act=adjust&user_id=104&delta=11&reason=atomicity+test&rk=$(rk)"); c2=$(ap rewards.php "act=stock&id=$KIT&pool=real&delta=4&reason=atomicity"); c3=$(ap points.php "act=settings&points_bio=6")
+c1=$(ap points.php "act=adjust&password=$ADM&confirm=1&user_id=104&delta=11&reason=atomicity+test&rk=$(rk)"); c2=$(ap rewards.php "act=stock&id=$KIT&pool=real&delta=4&reason=atomicity"); c3=$(ap points.php "act=settings&points_bio=6")
 DP=$(sqlq "SELECT id FROM redeems WHERE user_id=104 AND status='pending' ORDER BY id DESC LIMIT 1"); [ -n "$DP" ] && c4=$(ap admin_action.php "act=reject&id=$DP") || c4="500 (no pending)"
 sqlx $DB "DROP TRIGGER p2_audit_fail"
 chk Q1 "audit write fails -> the requests fail (no silent success)" "500 500 500 500" "${c1%% *} ${c2%% *} ${c3%% *} ${c4%% *}"
@@ -447,7 +462,7 @@ o=$(docker exec segbin-p2-prod php tools/reconcile.php; echo "exit=$?"); has Z1 
 chk Z2 "no negative balance anywhere" 0 "$(sqlq "SELECT COUNT(*) FROM users WHERE points < 0")"
 chk Z3 "every refund is unique per request" 0 "$(sqlq "SELECT COUNT(*) FROM (SELECT redeem_id FROM points_ledger WHERE kind='refund' GROUP BY redeem_id HAVING COUNT(*)>1) x")"
 for base in $PROD $DEV; do
-  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"key":"segbin-2026","action":"deposit","rfid":"P2DAVE001","chosen":"rec","actual":"rec"}' $base/bin_api.php); has Z4 "legacy hardware deposit endpoint still disabled ($base)" "$r" '|503'
+  r=$(curl -s -m 8 -w '|%{http_code}' -H 'Content-Type: application/json' -d '{"key":"segbin-2026","action":"deposit","rfid":"P2DAVE001","chosen":"rec","actual":"rec"}' $base/bin_api.php); has Z4 "legacy hardware deposit endpoint replaced: 410 ($base)" "$r" '|410'
 done
 chk Z5 "no deposit for a real account was created by any test" 0 "$(sqlq "SELECT COUNT(*) FROM deposits d JOIN users u ON u.id=d.user_id WHERE u.is_simulated=0 AND d.ledger_id IS NOT NULL")"
 home=$(curl -s $PROD/index.html); pg=$(page $JA $PROD/admin.php)
