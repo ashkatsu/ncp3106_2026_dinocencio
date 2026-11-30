@@ -25,4 +25,8 @@ RedirectMatch 403 (?i)(^|/)(\.git|\.vscode|backups|segbin_backups|lib|tools|docs
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "same-origin"
+  # browsers must re-check pages, scripts and styles (an old cached login script blocked the activation-code field)
+  <FilesMatch "\.(html|js|css)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
 </IfModule>
