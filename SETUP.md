@@ -253,7 +253,7 @@ docker compose down                   # stop everything, keep data
 
 ## 10. Remaining work (hardware phase)
 
-- Firmware for the **ESP32** against `device_api.php` (contract, signing, flow and safety rules: `docs/HARDWARE_INTEGRATION.md`).
+- Firmware for the **ESP32** against `device_api.php` (contract, signing, flow and safety rules: `docs/HARDWARE_INTEGRATION.md`). A starter (Wi-Fi, signing, heartbeat; hardware disabled) is in `firmware/`, step by step: `docs/ESP32_SETUP.md`.
 - Hardware decisions listed in `docs/HARDWARE_INTEGRATION.md` section 13 (deposit verification sensor, lid sensors, obstruction
   detection, servo mapping, RFID UID format, network/TLS).
 - Ultrasonic fill levels (Phase 4) and the server-side camera inference that classifies the item for a session (Phase 5).

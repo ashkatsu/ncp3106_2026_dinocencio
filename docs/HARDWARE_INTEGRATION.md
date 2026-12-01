@@ -2,8 +2,9 @@
 
 Audience: the hardware/firmware team (ESP32 bin controller, camera kiosk) and whoever installs a bin.
 Status: the **server side** described here is implemented and tested in software (`tests/phase3.sh`). **No physical ESP32,
-RFID reader, servo, sensor, camera kiosk or Roboflow detection has been connected or tested.** The ESP32 firmware has not been
-changed. Values marked *decision needed* are open questions for the hardware team (section 13).
+RFID reader, servo, sensor, camera kiosk or Roboflow detection has been connected or tested.** A starter ESP32 firmware (network,
+signing, heartbeat; all hardware disabled) is in `firmware/`, setup in `docs/ESP32_SETUP.md`. Values marked *decision needed* are
+open questions for the hardware team (section 13).
 
 > History: before Phase 3 the ESP32 was meant to call `bin_api.php` with one shared key (`BIN_KEY`) and send `tap` / `deposit`.
 > That design let anyone with the key pay points to any account and was removed in Phase 1. Those calls now answer **HTTP 410**.

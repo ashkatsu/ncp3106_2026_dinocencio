@@ -4,3 +4,4 @@
 ncp3106_2026_dinocencio
 .env.*
 !.env.example
+firmware

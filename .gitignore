@@ -17,3 +17,6 @@ docker-compose.override.yml
 # database backups must live OUTSIDE the project (see docs/PHASE1_SECURITY.md); never commit them
 backups/
 *.sql.gz
+
+# ESP32 firmware: config.h holds the Wi-Fi password and the device credential (template: config.example.h)
+firmware/**/config.h

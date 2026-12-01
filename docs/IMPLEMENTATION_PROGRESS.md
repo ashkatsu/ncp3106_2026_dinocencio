@@ -12,7 +12,7 @@ Guides: `docs/PHASE1_SECURITY.md` (Phase 1), `docs/PHASE2_POINTS.md` (Phase 2, d
 | 4 Ultrasonic and reporting | **Implemented and tested in software** (branch `phase-4-ultrasonic-reports`, local commit, not pushed/merged). No sensor connected; firmware unchanged; physical compartments uncalibrated. Guide: `docs/PHASE4_ULTRASONIC_REPORTS.md`. |
 | 5 AI and kiosk | **Implemented and tested with the real inference server and model** (branch `phase-5-ai-kiosk`, local commit, not pushed/merged). Live Iriun feed NOT verified in a browser (no browser control here). Guide: `docs/PHASE5_AI_KIOSK.md`. |
 | 6 Simulation and QA | Not started |
-| 7 Physical integration | Not started. Hardware-dependent. Nothing is claimed as working. AI detection and hardware were NOT tested. |
+| 7 Physical integration | Not started. Hardware-dependent. Preparation only: starter ESP32 firmware in `firmware/` (compiles; all hardware disabled; not run on a board), guide `docs/ESP32_SETUP.md`. Nothing is claimed as working. AI detection and hardware were NOT tested. |
 
 ## Phase 2 finalization (2026-12-01, this development laptop only)
 | Item | Done | Evidence |
